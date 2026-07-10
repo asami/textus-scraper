@@ -1,0 +1,6 @@
+apps:
+  - name: textus-scraper
+    path: /web/textus-scraper
+    kind: static-form
+    root: /web/textus-scraper
+    route: /web/{component}/textus-scraper

@@ -1,0 +1,234 @@
+# COMPONENT
+
+## Scraper
+
+### PACKAGE
+
+org.simplemodeling.textus.scraper
+
+### DESCRIPTION
+
+Reusable Textus scraping component for static and future dynamic source extraction.
+
+### COMPONENTLET
+
+#### public-scraping
+
+#### scraping-admin
+
+# COMPONENTLET
+
+## public-scraping
+
+- component :: Scraper
+- kind :: participant
+
+### DESCRIPTION
+
+Public Scraping participant.
+
+# COMPONENTLET
+
+## scraping-admin
+
+- component :: Scraper
+- kind :: participant
+
+### DESCRIPTION
+
+Administrative Scraping participant.
+
+# SERVICE
+
+## Scraping
+
+### DESCRIPTION
+
+Operations for reusable source scraping.
+
+### OPERATION
+
+#### FetchPage
+
+- type :: COMMAND
+- input :: FetchPage
+- output :: FetchPageResult
+
+#### ExtractEvents
+
+- type :: QUERY
+- input :: ExtractEvents
+- output :: ExtractEventsResult
+
+# ENTITY
+
+## ScrapedPage
+
+### Attribute
+
+| name       | type             | multiplicity |
+|------------+------------------+--------------|
+| id         | entityid         | 1            |
+| url        | ScrapeUrl        | 1            |
+| title      | ScrapedTitle     | ?            |
+| status     | int              | 1            |
+| text       | ScrapedText      | ?            |
+| fetched_at | ScrapedTimestamp | ?            |
+
+# COMMAND
+
+## FetchPage
+
+### Attribute
+
+| name | type      | multiplicity |
+|------+-----------+--------------|
+| url  | ScrapeUrl | 1            |
+
+# QUERY
+
+## ExtractEvents
+
+### Attribute
+
+| name      | type        | multiplicity |
+|-----------+-------------+--------------|
+| url       | ScrapeUrl   | ?            |
+| body      | ScrapedHtml | ?            |
+| selectors | CssSelector | *            |
+| offset    | int         | ?            |
+| limit     | int         | ?            |
+
+# DATATYPE
+
+## ScrapeUrl
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## ScrapedTitle
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## ScrapedText
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## ScrapedHtml
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## ScrapedTimestamp
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## CssSelector
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## LinkKeyword
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## ScrapedEventTitle
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## ScrapedEventDate
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## ScrapedEventDescription
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+# VALUE
+
+## ScrapedLink
+
+### Attribute
+
+| name  | type      | multiplicity |
+|-------+-----------+--------------|
+| url   | ScrapeUrl | 1            |
+| label | ScrapedText | ?          |
+| score | int       | 1            |
+
+## ScrapedEvent
+
+### Attribute
+
+| name        | type                    | multiplicity |
+|-------------+-------------------------+--------------|
+| title       | ScrapedEventTitle       | 1            |
+| period_start | ScrapedEventDate      | 1            |
+| period_end | ScrapedEventDate        | 1            |
+| source_url | ScrapeUrl               | ?            |
+| description | ScrapedEventDescription | ?           |
+
+## FetchPageResult
+
+### EXTENDS
+
+OperationResult
+
+### Attribute
+
+| name   | type         | multiplicity |
+|--------+--------------+--------------|
+| url    | ScrapeUrl    | ?            |
+| status | int          | ?            |
+| title  | ScrapedTitle | ?            |
+| text   | ScrapedText  | ?            |
+| links  | ScrapedLink  | *            |
+
+## ExtractEventsResult
+
+### EXTENDS
+
+OperationResult
+
+### Attribute
+
+| name   | type         | multiplicity |
+|--------+--------------+--------------|
+| events | ScrapedEvent | *            |

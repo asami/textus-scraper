@@ -1,0 +1,18 @@
+expose:
+  textus-scraper.scraping.fetch-page: protected
+  textus-scraper.scraping.extract-events: public
+form:
+  textus-scraper.scraping.fetch-page:
+    enabled: true
+    successRedirect: /web/${component}/admin/entities/scraped-page/${result.id}
+    stayOnError: true
+    controls:
+      description:
+        type: textarea
+  textus-scraper.scraping.extract-events:
+    enabled: true
+    successRedirect: /web/${component}/admin/entities/scraped-page
+    stayOnError: true
+admin:
+  entity.scraped-page:
+    totalCount: optional
