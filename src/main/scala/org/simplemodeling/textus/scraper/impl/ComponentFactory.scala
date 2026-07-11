@@ -1,7 +1,17 @@
+/*
+ * @since   Jul. 10, 2026
+ * @version Jul. 11, 2026
+ * @author  ASAMI, Tomoharu
+ */
 package org.simplemodeling.textus.scraper.impl
 
+import cats.syntax.all.*
 import org.simplemodeling.textus.scraper.ScraperComponent
+import org.goldenport.Consequence
 import org.goldenport.cncf.component.{Component, ComponentCreate, ComponentId}
+import org.goldenport.cncf.unitofwork.ExecUowM
+import org.goldenport.protocol.operation.OperationResponse
+import org.simplemodeling.textus.scraper.value.{FetchPageResult, NavigateSiteResult, ScrapedLink as ScrapedLinkValue, SourceContextPage as SourceContextPageValue, SourceNavigationFailure as SourceNavigationFailureValue}
 
 final class ComponentFactory extends Component.BundleFactory {
   def primaryFactory: Component.PrimaryComponentFactory =
@@ -50,15 +60,84 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
 
   override def createFetchPageActionCall(
     core: org.goldenport.cncf.action.ActionCall.Core,
-    action: FetchPage
+    action: FetchPageRequest
   ): FetchPageActionCall =
-    FetchPageActionCall(core, action)
+    FetchPageActionCallImpl(core, action)
+
+  override def createNavigateSiteActionCall(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    action: NavigateSiteRequest
+  ): NavigateSiteActionCall =
+    NavigateSiteActionCallImpl(core, action)
 
   override def createExtractEventsActionCall(
     core: org.goldenport.cncf.action.ActionCall.Core,
-    action: ExtractEvents
+    action: ExtractEventsRequest
   ): ExtractEventsActionCall =
     ExtractEventsActionCall(core, action)
+
+  private final case class FetchPageActionCallImpl(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    override val action: FetchPageRequest
+  ) extends FetchPageActionCall {
+    protected def build_Program: ExecUowM[OperationResponse] =
+      exec_from(_fetch_page(core, action.record)).map(x => OperationResponse(x.toRecord()))
+  }
+
+  private final case class NavigateSiteActionCallImpl(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    override val action: NavigateSiteRequest
+  ) extends NavigateSiteActionCall {
+    protected def build_Program: ExecUowM[OperationResponse] =
+      exec_from(_navigate_site(core, action.record)).map(x => OperationResponse(x.toRecord()))
+  }
+
+  private def _fetch_page(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    request: org.goldenport.record.Record
+  ): Consequence[FetchPageResult] =
+    request.getString("url") match {
+      case Some(url) =>
+        StaticSourceLoader.dsl().load(core, url) match {
+          case StaticSourceLoader.Loaded(_, status, body) =>
+            HtmlPageExtractor.extract(url, status, body)
+              .map { page =>
+                FetchPageResult(
+                  url = Some(page.url),
+                  status = Some(page.status),
+                  title = page.title,
+                  text = Some(page.text),
+                  body = Some(page.body),
+                  links = page.links.map(x => ScrapedLinkValue(x.url, x.label, x.score))
+                )
+              }
+              .map(Consequence.success)
+              .getOrElse(Consequence.resourceInvalid(s"Fetched page has no visible HTML content: $url"))
+          case StaticSourceLoader.Failed(_, message) =>
+            Consequence.serviceUnavailable(message)
+        }
+      case None =>
+        Consequence.resourceInvalid("FetchPageRequest.url is required")
+    }
+
+  private def _navigate_site(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    request: org.goldenport.record.Record
+  ): Consequence[NavigateSiteResult] =
+    request.getString("url") match {
+      case Some(url) =>
+        val options = SourceNavigationOptions(
+          maxPages = request.getInt("max_pages").getOrElse(SourceNavigationOptions().maxPages),
+          maxTextChars = request.getInt("max_text_chars").getOrElse(SourceNavigationOptions().maxTextChars)
+        )
+        val result = StaticSiteNavigator.loadContext(core, Vector(url), StaticSourceLoader.dsl(), options)
+        Consequence.success(NavigateSiteResult(
+          pages = result.pages.map(x => SourceContextPageValue(x.url, x.title, x.text)),
+          failures = result.failures.map(x => SourceNavigationFailureValue(x.kind.name, x.message))
+        ))
+      case None =>
+        Consequence.resourceInvalid("NavigateSiteRequest.url is required")
+    }
   }
 
 object DefaultScrapingServiceFactory {

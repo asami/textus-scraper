@@ -22,11 +22,17 @@ Dynamic scraping is intentionally a later API surface and is expected to use Pla
 - `FetchPage`: command boundary for fetching one page.
 - `ExtractEvents`: query boundary for future reusable event extraction.
 
-The Scala implementation API under `org.simplemodeling.textus.scraper.impl` is the first consumer-facing surface for ArtScene migration.
+The public consumer surface is the Cozy-generated
+`org.simplemodeling.textus.scraper.api.TextusScraperApi`. Its `FetchPage`,
+`NavigateSite`, and `ExtractEvents` operations execute through the canonical
+CNCF component operation path. Consumers must not import
+`org.simplemodeling.textus.scraper.impl`; that package remains internal to the
+CAR implementation.
 
 ## Design Rules
 
 - Fetching uses CNCF `UnitOfWorkOp.HttpGet`; no direct Java HTTP client is used.
 - Static parsing uses JSoup directly.
-- Dynamic rendering will be a separate API, not a hidden fallback inside static scraping.
+- Dynamic rendering will be a separate operation or provider profile, not a
+  hidden fallback inside static scraping.
 - Application-specific domain mapping remains in application CARs.

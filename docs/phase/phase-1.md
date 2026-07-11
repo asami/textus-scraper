@@ -11,13 +11,17 @@ Create the initial CAR and reusable static scraping foundation needed by ArtScen
 - [x] Add a CNCF HTTP DSL source loader.
 - [x] Add same-origin source navigation for exhibition/event/schedule links.
 - [x] Wire ArtScene to consume the static scraping foundation.
+- [x] Publish `FetchPage` and `NavigateSite` through the generated
+  `TextusScraperApi` component contract.
+- [x] Remove ArtScene production dependencies on the scraper implementation
+  package.
 - [x] Validate generation, compile, tests, and CAR lint.
 
 ## Later Work
 
-- Dynamic scraping API backed by Playwright.
+- Dynamic scraping API backed by Playwright. This remains deferred after the
+  static component API integration.
 - Reusable event extraction profiles.
-- Component operation implementations for external command/REST use.
 
 ## Validation Notes
 

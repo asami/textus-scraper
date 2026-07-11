@@ -10,6 +10,14 @@ org.simplemodeling.textus.scraper
 
 Reusable Textus scraping component for static and future dynamic source extraction.
 
+### SERVICE
+
+#### Scraping
+
+- spi-direction :: provides
+- spi-socket :: true
+- spi-api-name :: TextusScraper
+
 ### COMPONENTLET
 
 #### public-scraping
@@ -51,13 +59,19 @@ Operations for reusable source scraping.
 #### FetchPage
 
 - type :: COMMAND
-- input :: FetchPage
+- input :: FetchPageRequest
 - output :: FetchPageResult
+
+#### NavigateSite
+
+- type :: QUERY
+- input :: NavigateSiteRequest
+- output :: NavigateSiteResult
 
 #### ExtractEvents
 
 - type :: QUERY
-- input :: ExtractEvents
+- input :: ExtractEventsRequest
 - output :: ExtractEventsResult
 
 # ENTITY
@@ -74,30 +88,6 @@ Operations for reusable source scraping.
 | status     | int              | 1            |
 | text       | ScrapedText      | ?            |
 | fetched_at | ScrapedTimestamp | ?            |
-
-# COMMAND
-
-## FetchPage
-
-### Attribute
-
-| name | type      | multiplicity |
-|------+-----------+--------------|
-| url  | ScrapeUrl | 1            |
-
-# QUERY
-
-## ExtractEvents
-
-### Attribute
-
-| name      | type        | multiplicity |
-|-----------+-------------+--------------|
-| url       | ScrapeUrl   | ?            |
-| body      | ScrapedHtml | ?            |
-| selectors | CssSelector | *            |
-| offset    | int         | ?            |
-| limit     | int         | ?            |
 
 # DATATYPE
 
@@ -181,7 +171,85 @@ Operations for reusable source scraping.
 |-------+--------+--------------|
 | value | string | 1            |
 
+## ScrapeErrorKind
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## ScrapeErrorMessage
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
 # VALUE
+
+## FetchPageRequest
+
+### Attribute
+
+| name | type      | multiplicity |
+|------+-----------+--------------|
+| url  | ScrapeUrl | 1            |
+
+## NavigateSiteRequest
+
+### Attribute
+
+| name           | type      | multiplicity |
+|----------------+-----------+--------------|
+| url            | ScrapeUrl | 1            |
+| max_pages      | int       | ?            |
+| max_text_chars | int       | ?            |
+
+## ExtractEventsRequest
+
+### Attribute
+
+| name      | type        | multiplicity |
+|-----------+-------------+--------------|
+| url       | ScrapeUrl   | ?            |
+| body      | ScrapedHtml | ?            |
+| selectors | CssSelector | *            |
+| offset    | int         | ?            |
+| limit     | int         | ?            |
+
+## SourceContextPage
+
+### Attribute
+
+| name  | type         | multiplicity |
+|-------+--------------+--------------|
+| url   | ScrapeUrl    | 1            |
+| title | ScrapedTitle | ?            |
+| text  | ScrapedText  | 1            |
+
+## SourceNavigationFailure
+
+### Attribute
+
+| name    | type               | multiplicity |
+|---------+--------------------+--------------|
+| kind    | ScrapeErrorKind    | 1            |
+| message | ScrapeErrorMessage | 1            |
+
+## NavigateSiteResult
+
+### EXTENDS
+
+OperationResult
+
+### Attribute
+
+| name     | type                    | multiplicity |
+|----------+-------------------------+--------------|
+| pages    | SourceContextPage       | *            |
+| failures | SourceNavigationFailure | *            |
 
 ## ScrapedLink
 
@@ -219,6 +287,7 @@ OperationResult
 | status | int          | ?            |
 | title  | ScrapedTitle | ?            |
 | text   | ScrapedText  | ?            |
+| body   | ScrapedHtml  | ?            |
 | links  | ScrapedLink  | *            |
 
 ## ExtractEventsResult
