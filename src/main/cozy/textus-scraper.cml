@@ -281,14 +281,14 @@ OperationResult
 
 ### Attribute
 
-| name   | type         | multiplicity |
-|--------+--------------+--------------|
-| url    | ScrapeUrl    | ?            |
-| status | int          | ?            |
-| title  | ScrapedTitle | ?            |
-| text   | ScrapedText  | ?            |
-| body   | ScrapedHtml  | ?            |
-| links  | ScrapedLink  | *            |
+| name   | type         | multiplicity | confidentiality |
+|--------+--------------+--------------+-----------------|
+| url    | ScrapeUrl    | ?            |                 |
+| status | int          | ?            |                 |
+| title  | ScrapedTitle | ?            |                 |
+| text   | ScrapedText  | ?            |                 |
+| body   | ScrapedHtml  | ?            | sensitive       |
+| links  | ScrapedLink  | *            |                 |
 
 ## ExtractEventsResult
 
