@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Textus Scraper Component Manual</title>
+  <style>
+    body { margin: 0; font: 16px/1.6 system-ui, sans-serif; color: #18212b; background: #f5f7f9; }
+    main { max-width: 900px; margin: 0 auto; padding: 32px 24px 64px; background: #fff; }
+    h1, h2, h3 { line-height: 1.25; }
+    h1 { margin-top: 0; }
+    section { margin-top: 32px; }
+    code, pre { font-family: ui-monospace, monospace; }
+    pre { overflow-x: auto; padding: 16px; border: 1px solid #d8dee5; background: #f7f9fb; }
+    .note { padding: 16px; border-left: 4px solid #2878b5; background: #eef6fc; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p>COMPONENT MANUAL</p>
+    <h1>Textus Scraper</h1>
+    <p>Static HTML extraction and explicit browser-backed rendering for CNCF components.</p>
+  </header>
+
+  <section class="note">
+    <h2>Document Routes</h2>
+    <pre><code>/man/textus-scraper
+/man/textus-scraper/user-guide.html
+/man/textus-scraper/user-guide.md
+/help/textus-scraper</code></pre>
+    <p>The manual is packaged with the CAR. Generated CML/component help remains under <code>/help</code>.</p>
+  </section>
+
+  <section>
+    <h2>Operations</h2>
+    <h3>FetchPage</h3>
+    <p>Fetches and normalizes one HTML page through the CNCF internal HTTP DSL. JavaScript is not executed.</p>
+    <h3>NavigateSite</h3>
+    <p>Traverses a bounded set of same-origin candidate pages through static HTTP.</p>
+    <h3>RenderPage</h3>
+    <p>Renders one page through the ToolchainRunner SPI, then normalizes the resulting DOM through JSoup.</p>
+    <pre><code>cncf . command scraper.scraping.render-page \
+  --url https://example.org/application \
+  --wait_until networkidle \
+  --wait_for_selector '#application' \
+  --timeout_seconds 30</code></pre>
+    <p>Supported wait modes are <code>load</code>, <code>domcontentloaded</code>, and <code>networkidle</code>. Static operations never fall back to browser rendering.</p>
+    <h3>ExtractEvents</h3>
+    <p>Defines structured extraction. Domain validation and persistence remain with the calling component.</p>
+  </section>
+
+  <section>
+    <h2>Assembly</h2>
+    <p>Static scraping needs only Textus Scraper. Browser rendering also needs a ToolchainRunner provider.</p>
+    <pre><code>components:
+  - name: textus-scraper
+    version: 0.1.0-SNAPSHOT
+  - name: textus-toolchain-runner
+    version: 0.2.0-SNAPSHOT</code></pre>
+    <p>Provider CARs are resolved from normal CNCF repositories. Do not flatten implementation classes into the application classpath.</p>
+  </section>
+
+  <section>
+    <h2>Security and Observability</h2>
+    <ul>
+      <li>HTML bodies are sensitive operation output.</li>
+      <li>CallTree records component, SPI, provider, browser, and tool execution boundaries.</li>
+      <li>HTML, cookies, credentials, headers, and raw browser payloads are not emitted as trace attributes.</li>
+      <li>A missing ToolchainRunner fails only <code>RenderPage</code> with a structured result.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Component Development</h2>
+    <p>Consume <code>org.simplemodeling.textus.scraper.api.TextusScraperApi</code> through its generated socket. Do not import the implementation package.</p>
+    <p>Browser execution belongs to ToolchainRunner. Calling components retain domain parsing, validation, source identity, and persistence.</p>
+  </section>
+</main>
+</body>
+</html>

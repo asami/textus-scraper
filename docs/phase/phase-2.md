@@ -1,6 +1,6 @@
 # Textus Scraper Phase 2 — Playwright Dynamic Scraping
 
-status = active
+status = closed
 
 ## 1. Purpose
 
@@ -83,12 +83,13 @@ headers, credentials, or other sensitive payloads.
 - E (DONE): DS-05 — Add executable specifications without external I/O.
 - F (DONE): DS-06 — Verify packaged dynamic rendering through the launcher.
 - G (DONE): DS-07 — Apply the explicit dynamic route to an ArtScene driver.
-- H (NEXT): DS-08 — Promote documentation and close Phase 2.
+- H (DONE): DS-08 — Promote documentation and close Phase 2.
 
-Resume hint:
+Next-phase guidance:
 
-- Start DS-08 by promoting the verified dynamic driver contract into the
-  authoritative manuals and running closure validation across all four repos.
+- Keep authenticated browser profiles, screenshots, browser worker pooling,
+  reusable extraction profiles, and additional reviewed browser-backed
+  application drivers outside the closed Phase 2 scope.
 
 ## 6. Development Items
 
@@ -99,7 +100,7 @@ Resume hint:
 - [x] DS-05: Add focused executable specifications.
 - [x] DS-06: Run a deterministic packaged Playwright smoke.
 - [x] DS-07: Verify one explicit ArtScene dynamic source.
-- [ ] DS-08: Update authoritative documentation and close Phase 2.
+- [x] DS-08: Update authoritative documentation and close Phase 2.
 
 Detailed task tracking is recorded in `phase-2-checklist.md`.
 
@@ -127,3 +128,22 @@ Phase 2 closes only after verifying that:
 - `docs/journal/2026/07/2026-07-10-component-consumption-patterns.md`
 - CNCF `org.goldenport.cncf.spi.toolchain.runner.ToolchainRunner`
 - textus-toolchain-runner Playwright/Chromium Docker runtime
+
+## 9. Closure Record
+
+Phase 2 closed on 2026-07-12 with:
+
+- CNCF full suite: 1649 tests passed, 1 canceled, 1 ignored, 59 pending;
+- textus-toolchain-runner full suite: 8 tests passed;
+- textus-scraper full suite: 11 tests passed;
+- textus-art-scene full suite: 249 tests passed, 1 canceled;
+- packaged Playwright smoke passing through repository-resolved Scraper and
+  ToolchainRunner CARs, generated DOM, nested SPI CallTree, and HTML redaction;
+- CAR lint reporting no failures for all three CAR repositories;
+- HTML and Markdown online component manuals packaged in the Textus Scraper
+  CAR.
+
+Release-readiness lint still reports the pre-existing ABI manifest warning for
+the CAR repositories and intentional sbt-cozy SNAPSHOT usage in Textus Scraper
+and ArtScene development. Those warnings do not change the verified Phase 2
+runtime contract and remain release preparation work.

@@ -5,6 +5,8 @@
  */
 package org.simplemodeling.textus.scraper
 
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Paths}
 import org.goldenport.cncf.spi.SpiOperationProvider
 import org.scalatest.GivenWhenThen
 import org.scalatest.matchers.should.Matchers
@@ -36,6 +38,26 @@ final class ComponentFactorySpec extends AnyWordSpec with Matchers with GivenWhe
 
       Then("static fetch, dynamic render, and site navigation are part of the public component contract")
       operations should contain allOf ("FetchPage", "RenderPage", "NavigateSite", "ExtractEvents")
+    }
+
+    "package an authoritative component manual for static and browser-backed scraping" in {
+      Given("the human-authored HTML and Markdown component manuals")
+      val docs = Vector(
+        Paths.get("src/main/web/docs/user-guide.html"),
+        Paths.get("src/main/web/docs/user-guide.md")
+      )
+
+      When("the packaged manual sources are inspected")
+      val contents = docs.map(path => Files.readString(path, StandardCharsets.UTF_8))
+
+      Then("both formats document the separate manual route and explicit RenderPage boundary")
+      docs.foreach(path => Files.isRegularFile(path) shouldBe true)
+      contents.foreach { content =>
+        content should include ("/man/textus-scraper")
+        content should include ("RenderPage")
+        content should include ("ToolchainRunner")
+        content should include ("/help/textus-scraper")
+      }
     }
   }
 }

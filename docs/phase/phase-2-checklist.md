@@ -188,7 +188,7 @@ Use one browser-dependent museum source to verify explicit application use.
 
 ## DS-08: Documentation and Closure
 
-Status: OPEN
+Status: DONE
 
 ### Objective
 
@@ -196,15 +196,15 @@ Promote the verified behavior and close Phase 2.
 
 ### Detailed Tasks
 
-- [ ] Update `docs/spec/textus-scraper-car.md`.
-- [ ] Update the Textus Scraper README and online component manual.
-- [ ] Update CNCF/toolchain developer guidance where the SPI contract changes.
-- [ ] Run full tests in CNCF, textus-toolchain-runner, textus-scraper, and the
+- [x] Update `docs/spec/textus-scraper-car.md`.
+- [x] Update the Textus Scraper README and online component manual.
+- [x] Update CNCF/toolchain developer guidance where the SPI contract changes.
+- [x] Run full tests in CNCF, textus-toolchain-runner, textus-scraper, and the
       ArtScene driver.
-- [ ] Run CAR lint for all dirty CAR repositories.
-- [ ] Run the packaged Playwright smoke.
-- [ ] Run `git diff --check` in every changed repository.
-- [ ] Mark Phase 2 closed only after all completion conditions pass.
+- [x] Run CAR lint for all dirty CAR repositories.
+- [x] Run the packaged Playwright smoke.
+- [x] Run `git diff --check` in every changed repository.
+- [x] Mark Phase 2 closed only after all completion conditions pass.
 
 ### Acceptance Criteria
 

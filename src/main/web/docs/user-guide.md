@@ -1,0 +1,83 @@
+# Textus Scraper Component Manual
+
+Textus Scraper provides static HTML extraction and explicit browser-backed page
+rendering to CNCF components.
+
+## Document Routes
+
+- `/man/textus-scraper`
+- `/man/textus-scraper/user-guide.html`
+- `/man/textus-scraper/user-guide.md`
+- `/help/textus-scraper` for generated CML/component help
+
+This manual is the human-authored operational guide packaged with the CAR. The
+CML source at `src/main/cozy/textus-scraper.cml` remains the generated operation
+contract.
+
+## Operations
+
+### FetchPage
+
+Fetches one HTML page through the CNCF internal HTTP DSL and returns normalized
+title, visible text, sensitive source HTML, and same-origin links. It does not
+execute JavaScript.
+
+### NavigateSite
+
+Traverses a bounded set of same-origin candidate pages through static HTTP. It
+does not invoke a browser.
+
+### RenderPage
+
+Renders one page through the CNCF ToolchainRunner SPI and normalizes the
+resulting DOM through the same JSoup path as static scraping.
+
+```sh
+cncf . command scraper.scraping.render-page \
+  --url https://example.org/application \
+  --wait_until networkidle \
+  --wait_for_selector '#application' \
+  --timeout_seconds 30
+```
+
+Supported wait modes are `load`, `domcontentloaded`, and `networkidle`.
+`RenderPage` is explicit: `FetchPage` and `NavigateSite` never fall back to it.
+
+### ExtractEvents
+
+Provides the structured event extraction boundary. Application-specific domain
+validation and persistence remain in the calling component.
+
+## Assembly
+
+Static scraping needs only `textus-scraper`. Browser-backed rendering also
+needs a ToolchainRunner provider, normally `textus-toolchain-runner`:
+
+```yaml
+components:
+  - name: textus-scraper
+    version: 0.1.0-SNAPSHOT
+  - name: textus-toolchain-runner
+    version: 0.2.0-SNAPSHOT
+```
+
+The provider CAR is resolved from the normal CNCF component repositories. Do
+not flatten provider implementation classes into the application classpath.
+
+## Security and Observability
+
+- Rendered and static HTML bodies are sensitive operation output.
+- CallTree records the operation, ToolchainRunner SPI call, provider, engine,
+  browser, and internal shell unit of work.
+- Rendered HTML, cookies, credentials, request headers, and raw browser payloads
+  are not recorded as trace attributes.
+- A missing ToolchainRunner fails only `RenderPage` with a structured service
+  unavailable result.
+
+## Component Development
+
+Consume `org.simplemodeling.textus.scraper.api.TextusScraperApi` through the
+generated socket. Do not import `org.simplemodeling.textus.scraper.impl`.
+
+Browser execution belongs to ToolchainRunner. Application components retain
+their own domain parsing, validation, source identity, and persistence rules.

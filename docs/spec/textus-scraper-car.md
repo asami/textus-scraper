@@ -6,7 +6,7 @@ Textus Scraper provides reusable scraping primitives for Textus/CNCF CARs. It ce
 
 ## Scope
 
-The initial implementation supports static scraping:
+The implementation supports static scraping:
 
 - fetch HTML through the CNCF internal HTTP DSL
 - parse HTML with JSoup
@@ -17,6 +17,11 @@ The initial implementation supports static scraping:
 Dynamic scraping is an explicit operation boundary. `RenderPage` uses a browser
 runtime through CNCF ToolchainRunner; `FetchPage` never switches to dynamic
 rendering implicitly.
+
+`RenderPageRequest` contains a required URL plus optional wait mode, CSS
+selector, timeout, and visible-text limit. `RenderPageResult` contains the
+requested and final URLs, status, title, normalized visible text, same-origin
+links, sensitive rendered HTML, engine, browser, and rendered timestamp.
 
 ## Public Model
 
@@ -44,3 +49,35 @@ CAR implementation.
   implementation concerns.
 - Rendered HTML is sensitive and must not be included in CallTree metadata.
 - Application-specific domain mapping remains in application CARs.
+
+## Runtime Assembly
+
+Static operations require only the Textus Scraper CAR. `RenderPage` additionally
+requires one installed CNCF `ToolchainRunner` SPI provider. The standard
+provider is `textus-toolchain-runner`, whose Playwright command runs inside the
+Textus toolchain image.
+
+```text
+application component
+  -> TextusScraperApi.RenderPage
+  -> Textus Scraper operation
+  -> ToolchainRunner.renderWebPage
+  -> Playwright/Chromium provider
+```
+
+The component operation receives and propagates CNCF `ExecutionContext`.
+CallTree records the component operation, SPI boundary, provider component,
+browser engine, and tool execution. Rendered HTML is redacted; cookies,
+credentials, request headers, and raw browser payloads are not emitted as trace
+attributes.
+
+Missing ToolchainRunner fails `RenderPage` deterministically with service
+unavailable while static operations remain usable. Browser/provider failures
+remain structured failures and do not trigger hidden static fallback.
+
+## Application Use
+
+Applications consume the generated `TextusScraperApi`, not implementation
+classes. ArtScene is the initial browser-backed driver: its Yamanashi official
+profile explicitly selects browser transport while all ordinary official
+profiles continue to use `FetchPage`.
