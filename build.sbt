@@ -2,7 +2,7 @@ import org.goldenport.cozy.CozyPlugin.autoImport._
 import sbt.Keys.*
 
 val scala3Version = "3.3.8"
-val cncfVersion = "0.5.0-SNAPSHOT"
+val cncfVersion = "0.5.0"
 
 lazy val root = project
   .in(file("."))
@@ -10,7 +10,7 @@ lazy val root = project
   .settings(
     organization := "org.textus",
     name := "textus-scraper",
-    version := "0.1.0-SNAPSHOT",
+    version := "0.1.0",
 
     scalaVersion := scala3Version,
     useCoursier := false,
@@ -29,7 +29,7 @@ lazy val root = project
     cozyDelegateCommand := Seq("cozy"),
     cozyManifestMetadata ++= Map(
       "name" -> "textus-scraper",
-      "version" -> "0.1.0-SNAPSHOT",
+      "version" -> "0.1.0",
       "component" -> "textus-scraper",
       "boundedContext" -> "scraper",
       "domain" -> "scraping"
