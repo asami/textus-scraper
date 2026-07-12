@@ -82,6 +82,162 @@ The CML types and executable contract specs for `SelectDomElements` and
 exist, this section is the target contract and does not claim that the current
 CAR already exposes the operations.
 
+### Record Wire Model
+
+CML provides the built-in datatype `record`, generated as
+`org.goldenport.record.Record`. Its multiplicities follow the ordinary CML
+contract:
+
+```text
+record 1  -> Record
+record ?  -> Option[Record]
+record +  -> NonEmptyVector[Record]
+record *  -> Vector[Record]
+```
+
+Generic extraction results use `record` directly. Typed CML values remain the
+contract for rules, diagnostics, and domain-specific facades. JSoup, DOM,
+Playwright, and parser implementation types remain private.
+
+The minimum `SelectDomElements` wire model is:
+
+```text
+SelectDomElementsRequest
+  body: ScrapedHtml
+  base_url: ScrapeUrl ?
+  selector: CssSelector
+  projections: DomProjection *
+  offset: int ?
+  limit: int ?
+
+DomProjection
+  field_name: ScrapedFieldName
+  source: DomProjectionSource
+  selector: CssSelector ?
+  attribute_name: HtmlAttributeName ?
+  stop_selector: CssSelector ?
+  max_elements: int ?
+  max_chars: int ?
+
+SelectDomElementsResult extends OperationResult
+  elements: record *
+  diagnostics: ScrapeDiagnostic *
+```
+
+`DomProjectionSource` initially contains `text`, `own_text`, `html`,
+`attribute`, `resolved_url`, `nested_text`, `nested_attribute`, `page_title`,
+`following_siblings_text`, and `json_ld_text`.
+
+The minimum `ExtractRecords` wire model is:
+
+```text
+ExtractRecordsRequest
+  body: ScrapedHtml
+  base_url: ScrapeUrl ?
+  inline_rule: ExtractionRule ?
+  rule_name: ExtractionRuleName ?
+  rule_version: ExtractionRuleVersion ?
+  context: record ?
+  offset: int ?
+  limit: int ?
+
+ExtractionRule
+  name: ExtractionRuleName ?
+  version: ExtractionRuleVersion ?
+  record_selectors: CssSelector *
+  selector_policy: RecordSelectorPolicy
+  fields: ExtractionFieldRule *
+  filters: RecordFilterRule *
+  deduplicate_fields: ScrapedFieldName *
+
+ExtractionFieldRule
+  name: ScrapedFieldName
+  required: boolean ?
+  candidates: FieldSourceRule *
+  normalizers: NormalizationRule *
+
+FieldSourceRule
+  source: FieldSourceKind
+  selector: CssSelector ?
+  attribute_name: HtmlAttributeName ?
+  reference_field: ScrapedFieldName ?
+  constant_value: ScrapedFieldValue ?
+  parameters: RuleParameter *
+
+NormalizationRule
+  kind: NormalizationKind
+  parameters: RuleParameter *
+
+ExtractRecordsResult extends OperationResult
+  records: record *
+  diagnostics: ScrapeDiagnostic *
+  effective_rule_name: ExtractionRuleName ?
+  effective_rule_version: ExtractionRuleVersion ?
+```
+
+Rule parameters are typed name/value pairs rather than unstructured maps.
+Normalization follows the layered contract defined below. Detailed field
+validation belongs to executable contract specs.
+
+### Layered Normalization
+
+Normalization executes in this order:
+
+1. CNCF I18N profile `display-safe-v1` canonicalizes locale-sensitive display
+   text according to the CNCF I18N Text Normalization specification.
+2. Textus Scraper normalization applies extraction-oriented rules such as
+   regex extraction/replacement, stop-word removal, alias maps, URL resolution,
+   empty-to-null, and date/date-range parsing.
+3. The consuming application applies domain policy. ArtScene selects official
+   exhibition titles for the facility locale, rejects non-exhibition notices,
+   resolves exhibition-specific aliases, and validates periods.
+
+Textus Scraper must use the CNCF I18N service instead of maintaining a parallel
+Unicode, width, locale, or comparison-key implementation. It may retain raw
+source text and add scraper-specific normalized values and provenance. ArtScene
+must not repeat generic I18N or scraper normalization merely to compensate for
+missing lower-layer behavior.
+
+The locale comes from the request context when supplied and otherwise from the
+CNCF `ExecutionContext`. Every normalized field records the effective locale,
+profile identifier, and transformations applied when diagnostics are enabled.
+The authoritative profile behavior is
+`cloud-native-component-framework/docs/spec/i18n-text-normalization.md`; Textus
+Scraper does not redefine it. The CNCF normalization API is a prerequisite for
+the implementation stage. Current display-oriented `I18n*` values and locale
+formatting alone do not satisfy this canonicalization contract.
+
+### Rule Resolution and Precedence
+
+`ExtractRecordsRequest` selects exactly one rule source:
+
+1. `inline_rule`, when component configuration explicitly permits inline rules;
+2. otherwise `rule_name` with optional `rule_version`;
+3. otherwise the request fails with `invalid_rule`.
+
+Supplying both `inline_rule` and `rule_name` is invalid. Textus Scraper does not
+merge the two sources.
+
+A named rule resolves in this order:
+
+1. the selected Textus Scraper component instance's configured rule set;
+2. packaged named rules bundled in the Textus Scraper CAR.
+
+An exact `rule_version` must match. Without a version, the configured default
+version for that name is selected. Rules are fully expanded and immutable in
+the initial contract; inheritance and partial overlay are deferred.
+
+Assembly/test configuration may replace a component instance's configured
+rule set through normal CNCF component configuration. Request-level scalar
+parameters do not mutate named rules. Runtime context such as locale, timezone,
+and reference date is supplied through `context` and can be referenced
+only by allowlisted rule sources or normalizers.
+
+`ExtractEvents` compatibility selectors are translated into a complete inline
+event rule inside Textus Scraper. This compatibility translation is not subject
+to the external inline-rule permission because it is framework-owned, bounded,
+and uses the same `ExtractRecords` engine.
+
 ## Design Rules
 
 - Fetching uses CNCF `UnitOfWorkOp.HttpGet`; no direct Java HTTP client is used.

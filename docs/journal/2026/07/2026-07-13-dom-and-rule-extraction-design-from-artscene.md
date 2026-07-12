@@ -338,37 +338,55 @@ fields.
 
 ## Normalization Pipeline
 
-Normalization is part of extraction rules, not hard-coded globally. Every
-transform is ordered and records its input/output when diagnostics are enabled.
+Normalization is a three-layer pipeline. Every transform is ordered and
+records its input/output when diagnostics are enabled:
+
+```text
+CNCF I18N canonicalization
+  -> Textus Scraper extraction/rule normalization
+  -> consumer domain normalization (ArtScene)
+```
+
+CNCF owns locale-sensitive text canonicalization. Textus Scraper invokes that
+standard contract before applying scraping rules and must not maintain a
+parallel Unicode, width, script, whitespace, or comparison-key implementation.
+ArtScene then applies exhibition policy such as facility-locale title choice,
+domain aliases, notice rejection, and period validation.
 
 ### General Text Normalization
 
-Required transforms:
+The default Japanese CNCF I18N profile performs display-safe transforms:
 
-- trim;
-- collapse Unicode whitespace;
-- Unicode normalization (`NFC` or `NFKC`, explicitly selected);
-- full-width digit and punctuation normalization;
-- HTML entity and non-breaking-space cleanup;
-- case folding for comparison keys;
+- Unicode NFC composition;
+- full-width Latin letters to ASCII Latin letters;
+- full-width decimal digits to ASCII decimal digits;
+- half-width katakana, including voiced and semi-voiced mark combinations, to
+  full-width katakana;
+- Unicode spacing characters to ordinary space, outer trim, and repeated
+  whitespace collapse;
+- removal of byte-order marks and non-linguistic zero-width formatting.
+
+Textus Scraper rules then provide extraction-specific transforms:
+
+- HTML entity cleanup where DOM extraction has not already decoded it;
 - regular-expression extract and replace;
 - prefix/suffix removal;
 - stop-word removal;
-- punctuation-insensitive comparison key;
 - empty-to-null.
 
-Textus Scraper should not apply NFKC or case folding to display text unless the
-rule requests it. Comparison keys and display values have different fidelity
-requirements.
+Blanket NFKC, case folding, punctuation equivalence, kana transliteration,
+kanji variant replacement, and alias replacement are not defaults for display
+text. CNCF may expose lossy comparison-key profiles separately. Scraper rules
+and ArtScene policy request narrower transforms explicitly. Comparison keys and
+display values have different fidelity requirements.
 
 ### Name Variation Normalization
 
-Name normalization should be generic and rule-driven:
+After CNCF I18N canonicalization, extraction-specific name normalization is
+rule-driven:
 
 ```yaml
 transforms:
-  - normalize_unicode: NFC
-  - collapse_whitespace
   - remove_stop_words:
       values: ["開催中の展覧会", "次回の展覧会"]
   - alias_map:
