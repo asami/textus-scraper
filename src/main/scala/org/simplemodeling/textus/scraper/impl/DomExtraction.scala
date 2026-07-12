@@ -23,6 +23,7 @@ import org.simplemodeling.textus.scraper.value.{
   FieldSourceKind,
   FieldSourceRule,
   NormalizationRule,
+  RecordFilterRule,
   RecordSelectorPolicy,
   ScrapeDiagnostic,
   SelectDomElementsRequest,
@@ -75,11 +76,12 @@ private[scraper] object DomExtraction {
               .traverse(element =>
                 _extract_record(document, element, request.base_url, rule.fields)
               )
-              .map { extracted =>
-                val accepted = extracted.collect {
+              .flatMap(_apply_filters(_, rule.filters))
+              .map { filtered =>
+                val accepted = filtered.collect {
                   case ExtractedRecord(Some(record), _) => record
                 }
-                val diagnostics = extracted.flatMap(_.diagnostics) ++
+                val diagnostics = filtered.flatMap(_.diagnostics) ++
                   (if (elements.isEmpty)
                      Vector(
                        ScrapeDiagnostic(
@@ -146,7 +148,7 @@ private[scraper] object DomExtraction {
   private def _validate_baseline_request(
       request: ExtractRecordsRequest,
       rule: org.simplemodeling.textus.scraper.value.ExtractionRule
-  ): Consequence[Unit] =
+  )(using ExecutionContext): Consequence[Unit] =
     if (request.context.nonEmpty)
       Consequence.resourceInvalid(
         "ExtractRecords context is not implemented in this baseline"
@@ -155,16 +157,13 @@ private[scraper] object DomExtraction {
       Consequence.resourceInvalid(
         "ExtractRecords rule_version applies only to named rules"
       )
-    else if (rule.filters.nonEmpty)
-      Consequence.resourceInvalid(
-        "ExtractRecords filters are not implemented in this baseline"
-      )
     else if (rule.fields.exists(_.candidates.exists(_.parameters.nonEmpty)))
       Consequence.resourceInvalid(
         "ExtractRecords field source parameters are not implemented in this baseline"
       )
     else
-      _validate_normalizers(rule.fields.flatMap(_.normalizers))
+      _validate_normalizers(rule.fields.flatMap(_.normalizers)) *>
+        _validate_filters(rule.filters)
 
   private def _validate_normalizers(
       normalizers: Vector[NormalizationRule]
@@ -181,6 +180,38 @@ private[scraper] object DomExtraction {
         Consequence.resourceInvalid("empty_to_null does not accept parameters")
       case other =>
         Consequence.resourceInvalid(s"Unsupported normalization kind: $other")
+    }
+
+  private def _validate_filters(
+      filters: Vector[RecordFilterRule]
+  )(using ExecutionContext): Consequence[Unit] =
+    filters.traverse_(_validate_filter)
+
+  private def _validate_filter(
+      filter: RecordFilterRule
+  )(using ExecutionContext): Consequence[Unit] =
+    _filter_kind(filter) match {
+      case "exclude_exact" if filter.parameters.isEmpty =>
+        (_filter_field_name(filter), filter.value) match {
+          case (Some(_), Some(_)) =>
+            _canonical_filter_value(filter).flatMap { value =>
+              if (value.nonEmpty) Consequence.unit
+              else
+                Consequence.resourceInvalid(
+                  "exclude_exact requires a non-empty canonical value"
+                )
+            }
+          case _ =>
+            Consequence.resourceInvalid(
+              "exclude_exact requires non-empty field_name and value"
+            )
+        }
+      case "exclude_exact" =>
+        Consequence.resourceInvalid(
+          "exclude_exact accepts no parameters"
+        )
+      case other =>
+        Consequence.resourceInvalid(s"Unsupported record filter kind: $other")
     }
 
   private def _document(
@@ -507,6 +538,67 @@ private[scraper] object DomExtraction {
     else
       Consequence.success(values)
   }
+
+  private def _apply_filters(
+      records: Vector[ExtractedRecord],
+      filters: Vector[RecordFilterRule]
+  )(using ExecutionContext): Consequence[Vector[ExtractedRecord]] =
+    records.traverse {
+      case rejected @ ExtractedRecord(None, _) => Consequence.success(rejected)
+      case extracted @ ExtractedRecord(Some(record), diagnostics) =>
+        _first_filter_rejection(record, filters).map {
+          case Some(diagnostic) =>
+            ExtractedRecord(None, diagnostics :+ diagnostic)
+          case None => extracted
+        }
+    }
+
+  private def _first_filter_rejection(
+      record: Record,
+      filters: Vector[RecordFilterRule]
+  )(using ExecutionContext): Consequence[Option[ScrapeDiagnostic]] =
+    filters.foldLeft(Consequence.success(Option.empty[ScrapeDiagnostic])) {
+      (result, filter) =>
+        result.flatMap {
+          case rejection @ Some(_) => Consequence.success(rejection)
+          case None => _filter_rejection(record, filter)
+        }
+    }
+
+  private def _filter_rejection(
+      record: Record,
+      filter: RecordFilterRule
+  )(using ExecutionContext): Consequence[Option[ScrapeDiagnostic]] =
+    _filter_kind(filter) match {
+      case "exclude_exact" =>
+        val fieldname = _filter_field_name(filter).get
+        val actual = record.getAny(fieldname).map(_.toString)
+        _canonical_filter_value(filter).map { expected =>
+          actual.filter(_ == expected).map { _ =>
+            ScrapeDiagnostic(
+              "rejected",
+              "Record rejected by exclude_exact filter",
+              Some(fieldname),
+              None
+            )
+          }
+        }
+      case other =>
+        Consequence.resourceInvalid(s"Unsupported record filter kind: $other")
+    }
+
+  private def _filter_kind(filter: RecordFilterRule): String =
+    filter.kind.trim.toLowerCase(java.util.Locale.ROOT).replace('-', '_')
+
+  private def _filter_field_name(filter: RecordFilterRule): Option[String] =
+    filter.field_name.map(_.trim).filter(_.nonEmpty)
+
+  private def _canonical_filter_value(
+      filter: RecordFilterRule
+  )(using ExecutionContext): Consequence[String] =
+    TextNormalizer
+      .normalize(TextNormalizationRequest(filter.value.get))
+      .map(_.text)
 
   private def _targets(
       element: Element,

@@ -227,6 +227,15 @@ rule failure. If normalization removes a required field value, the record is
 rejected through the existing required-field diagnostic. Regex, alias, date,
 and date-range normalizers remain outside this initial vocabulary.
 
+The first stable record-filter vocabulary is `exclude_exact`. It requires a
+non-empty `field_name` and `value`, accepts no parameters, and runs after field
+normalization but before deduplication and result paging. The filter value is
+canonicalized with CNCF `display-safe-v1` using the effective execution locale.
+An exact canonical match removes the record and emits a `rejected` diagnostic
+for the field without copying its value into the diagnostic message. Invalid or
+unknown filter definitions fail before DOM record extraction. Regex, URL,
+length, and date-range filters remain later vocabulary.
+
 ### Rule Resolution and Precedence
 
 `ExtractRecordsRequest` selects exactly one rule source:

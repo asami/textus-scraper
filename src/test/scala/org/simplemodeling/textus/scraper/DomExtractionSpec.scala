@@ -406,6 +406,105 @@ final class DomExtractionSpec
         .display should include("Unsupported normalization kind")
     }
 
+    "exclude normalized exact field values with rejection diagnostics" in {
+      Given("a filter value and extracted title that differ only by Japanese width")
+      val rule = _title_rule(
+        Vector.empty,
+        Vector(
+          RecordFilterRule(
+            "exclude_exact",
+            Some("title"),
+            Some("ＡＲＴ１２３"),
+            Vector.empty
+          )
+        )
+      )
+      val request = ExtractRecordsRequest(
+        """<article><h2>ART123</h2></article>
+          |<article><h2>光と色</h2></article>""".stripMargin,
+        None,
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords evaluates filters after field normalization")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("the canonical match is excluded and a field diagnostic remains")
+      result.records.flatMap(_.getString("title")) shouldBe Vector("光と色")
+      result.diagnostics should have size 1
+      result.diagnostics.head.kind shouldBe "rejected"
+      result.diagnostics.head.field_name shouldBe Some("title")
+    }
+
+    "reject malformed and unknown record filters before extracting records" in {
+      Given("invalid filter definitions and HTML without the target field")
+      val malformedrule = _title_rule(
+        Vector.empty,
+        Vector(
+          RecordFilterRule(
+            "exclude_exact",
+            Some("   "),
+            Some("ignored"),
+            Vector.empty
+          )
+        )
+      )
+      val blankvaluerule = _title_rule(
+        Vector.empty,
+        Vector(
+          RecordFilterRule(
+            "exclude_exact",
+            Some("title"),
+            Some("　"),
+            Vector.empty
+          )
+        )
+      )
+      val unknownrule = _title_rule(
+        Vector.empty,
+        Vector(RecordFilterRule("unknown_filter", None, None, Vector.empty))
+      )
+      val malformedrequest = ExtractRecordsRequest(
+        "<article><p>title is absent</p></article>",
+        None,
+        Some(malformedrule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+      val blankvaluerequest = malformedrequest.copy(inline_rule = Some(blankvaluerule))
+      val unknownrequest = malformedrequest.copy(inline_rule = Some(unknownrule))
+
+      When("ExtractRecords validates filters before DOM record extraction")
+      val malformedresult = DomExtraction.extractRecords(malformedrequest)
+      val blankvalueresult = DomExtraction.extractRecords(blankvaluerequest)
+      val unknownresult = DomExtraction.extractRecords(unknownrequest)
+
+      Then("all filter definitions fail independently of source data")
+      malformedresult shouldBe a[Consequence.Failure[_]]
+      malformedresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("requires non-empty field_name and value")
+      blankvalueresult shouldBe a[Consequence.Failure[_]]
+      blankvalueresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("requires a non-empty canonical value")
+      unknownresult shouldBe a[Consequence.Failure[_]]
+      unknownresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("Unsupported record filter kind")
+    }
+
     "reject ambiguous rule sources before parsing HTML" in {
       Given("a request that supplies both an inline and named rule")
       val rule = ExtractionRule(
@@ -509,7 +608,8 @@ final class DomExtractionSpec
     result.toOption.getOrElse(fail(result.toString))
 
   private def _title_rule(
-      normalizers: Vector[NormalizationRule]
+      normalizers: Vector[NormalizationRule],
+      filters: Vector[RecordFilterRule] = Vector.empty
   ): ExtractionRule =
     ExtractionRule(
       None,
@@ -533,7 +633,7 @@ final class DomExtractionSpec
           normalizers
         )
       ),
-      Vector.empty,
+      filters,
       Vector.empty
     )
 
