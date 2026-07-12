@@ -43,6 +43,20 @@ cncf . command scraper.scraping.render-page \
 Supported wait modes are `load`, `domcontentloaded`, and `networkidle`.
 `RenderPage` is explicit: `FetchPage` and `NavigateSite` never fall back to it.
 
+### SelectDomElements
+
+Selects a bounded set of elements from supplied HTML and projects text,
+own-text, HTML, attributes, resolved URLs, nested values, page title, following
+sibling text, or JSON-LD into CNCF `Record` values. JSoup types remain internal
+to Textus Scraper.
+
+### ExtractRecords
+
+Extracts generic CNCF `Record` values through a typed inline rule. The current
+baseline supports record selector fallback/union, required fields, ordered
+field sources, resolved URLs, and deduplication. Named rules, normalization,
+filters, and linked-detail merge are not yet available and fail explicitly.
+
 ### ExtractEvents
 
 Provides the structured event extraction boundary. Application-specific domain

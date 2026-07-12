@@ -46,6 +46,10 @@
   --wait_for_selector '#application' \
   --timeout_seconds 30</code></pre>
     <p>Supported wait modes are <code>load</code>, <code>domcontentloaded</code>, and <code>networkidle</code>. Static operations never fall back to browser rendering.</p>
+    <h3>SelectDomElements</h3>
+    <p>Selects bounded DOM elements from supplied HTML and projects text, attributes, resolved URLs, nested values, page title, sibling sections, and JSON-LD into CNCF <code>Record</code> values. JSoup types remain internal.</p>
+    <h3>ExtractRecords</h3>
+    <p>Extracts generic CNCF <code>Record</code> values through a typed inline rule. The current baseline supports selector fallback or union, required fields, ordered field sources, resolved URLs, and deduplication. Named rules, normalization, filters, and linked-detail merge fail explicitly until implemented.</p>
     <h3>ExtractEvents</h3>
     <p>Defines structured extraction. Domain validation and persistence remain with the calling component.</p>
   </section>

@@ -33,6 +33,10 @@ links, sensitive rendered HTML, engine, browser, and rendered timestamp.
 - `FetchPage`: command boundary for fetching one page.
 - `RenderPage`: command boundary for explicitly rendering one page with a
   browser runtime.
+- `SelectDomElements`: bounded low-level DOM selection projected as CNCF
+  `Record` values.
+- `ExtractRecords`: high-level typed rule boundary returning CNCF `Record`
+  values and diagnostics.
 - `ExtractEvents`: current event-oriented extraction boundary.
 
 The public consumer surface is the Cozy-generated
@@ -42,7 +46,7 @@ canonical CNCF component operation path. Consumers must not import
 `org.simplemodeling.textus.scraper.impl`; that package remains internal to the
 CAR implementation.
 
-## Phase 5.5 Target Extraction Contract
+## Phase 5.5 Extraction Contract
 
 The ArtScene migration adds one extraction stack without introducing a second
 event-specific parser:
@@ -78,9 +82,12 @@ compatibility input translated into an inline rule. `ExtractEvents` must not
 keep an independent parser or normalization path.
 
 The CML types and executable contract specs for `SelectDomElements` and
-`ExtractRecords` are delivered in the implementation stage. Until those types
-exist, this section is the target contract and does not claim that the current
-CAR already exposes the operations.
+`ExtractRecords` are part of the current CAR. The initial `ExtractRecords`
+implementation supports inline rules, selector fallback/union, required field
+selection, text/attribute/resolved-URL sources, and generic deduplication.
+Named rule resolution, normalization pipelines, filters, linked-detail merge,
+and complete provenance remain staged implementation work and must fail
+explicitly rather than silently changing the requested rule.
 
 ### Record Wire Model
 

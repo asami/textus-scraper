@@ -1,0 +1,408 @@
+/*
+ * @since   Jul. 13, 2026
+ * @version Jul. 13, 2026
+ * @author  ASAMI, Tomoharu
+ */
+package org.simplemodeling.textus.scraper
+
+import org.goldenport.Consequence
+import org.scalatest.GivenWhenThen
+import org.scalatest.matchers.should.Matchers
+import org.scalatest.wordspec.AnyWordSpec
+import org.simplemodeling.textus.scraper.impl.DomExtraction
+import org.simplemodeling.textus.scraper.value.*
+
+final class DomExtractionSpec
+    extends AnyWordSpec
+    with Matchers
+    with GivenWhenThen {
+  "Textus Scraper DOM extraction" should {
+    "project representative exhibition cards into CNCF records" in {
+      Given(
+        "museum HTML with repeated exhibition cards and relative detail links"
+      )
+      val request = SelectDomElementsRequest(
+        body = _museum_html,
+        base_url = Some("https://museum.example/exhibitions/"),
+        selector = "article.exhibition",
+        projections = Vector(
+          DomProjection(
+            "title",
+            DomProjectionSource.nested_text,
+            Some("h2"),
+            None,
+            None,
+            None,
+            None
+          ),
+          DomProjection(
+            "period",
+            DomProjectionSource.nested_text,
+            Some(".period"),
+            None,
+            None,
+            None,
+            None
+          ),
+          DomProjection(
+            "source_url",
+            DomProjectionSource.resolved_url,
+            Some("a.detail"),
+            Some("href"),
+            None,
+            None,
+            None
+          )
+        ),
+        offset = None,
+        limit = None
+      )
+
+      When("SelectDomElements executes bounded DOM projections")
+      val result = _success(DomExtraction.selectDomElements(request))
+
+      Then(
+        "each selected card becomes a Record without exposing JSoup elements"
+      )
+      result.elements should have size 2
+      result.elements.head.getString("title") shouldBe Some("光と色の展覧会")
+      result.elements.head.getString("period") shouldBe Some(
+        "2026年7月1日 - 9月30日"
+      )
+      result.elements.head.getString("source_url") shouldBe Some(
+        "https://museum.example/exhibitions/light-and-color"
+      )
+      result.diagnostics shouldBe empty
+    }
+
+    "apply offset and limit after DOM selection" in {
+      Given("a repeated exhibition list and a one-row window")
+      val request = SelectDomElementsRequest(
+        _museum_html,
+        Some("https://museum.example/exhibitions/"),
+        "article.exhibition",
+        Vector(
+          DomProjection(
+            "title",
+            DomProjectionSource.nested_text,
+            Some("h2"),
+            None,
+            None,
+            None,
+            None
+          )
+        ),
+        Some(1),
+        Some(1)
+      )
+
+      When("the DOM projection is evaluated")
+      val result = _success(DomExtraction.selectDomElements(request))
+
+      Then("only the requested record window is returned")
+      result.elements.map(_.getString("title")) shouldBe Vector(Some("次回企画展"))
+    }
+
+    "support the bounded projection vocabulary without leaking DOM types" in {
+      Given(
+        "HTML containing attributes, nested markup, sibling sections, and JSON-LD"
+      )
+      val html =
+        """
+          |<html>
+          |  <head><title>Projection Museum</title></head>
+          |  <body>
+          |    <section id="current">
+          |      <h2 class="heading">Current <span>Exhibition</span></h2>
+          |      <a class="detail" data-kind="special" href="/events/current">Details</a>
+          |    </section>
+          |    <p class="context">Gallery 1</p>
+          |    <h2 class="next-section">Next section</h2>
+          |    <script type="application/ld+json">{"name":"Structured Exhibition"}</script>
+          |  </body>
+          |</html>
+          |""".stripMargin
+      val request = SelectDomElementsRequest(
+        html,
+        Some("https://museum.example/"),
+        "section#current",
+        Vector(
+          DomProjection(
+            "own_title",
+            DomProjectionSource.own_text,
+            Some(".heading"),
+            None,
+            None,
+            None,
+            None
+          ),
+          DomProjection(
+            "title_html",
+            DomProjectionSource.html,
+            Some(".heading"),
+            None,
+            None,
+            None,
+            None
+          ),
+          DomProjection(
+            "kind",
+            DomProjectionSource.attribute,
+            Some("a.detail"),
+            Some("data-kind"),
+            None,
+            None,
+            None
+          ),
+          DomProjection(
+            "nested_kind",
+            DomProjectionSource.nested_attribute,
+            Some("a.detail"),
+            Some("data-kind"),
+            None,
+            None,
+            None
+          ),
+          DomProjection(
+            "page_title",
+            DomProjectionSource.page_title,
+            None,
+            None,
+            None,
+            None,
+            None
+          ),
+          DomProjection(
+            "context",
+            DomProjectionSource.following_siblings_text,
+            None,
+            None,
+            Some("h2.next-section"),
+            Some(2),
+            None
+          ),
+          DomProjection(
+            "json_ld",
+            DomProjectionSource.json_ld_text,
+            None,
+            None,
+            None,
+            Some(1),
+            None
+          )
+        ),
+        None,
+        None
+      )
+
+      When("the complete baseline projection vocabulary is evaluated")
+      val result =
+        _success(DomExtraction.selectDomElements(request)).elements.head
+
+      Then(
+        "the projected values remain scalar or collection values inside a CNCF Record"
+      )
+      result.getString("own_title") shouldBe Some("Current")
+      result.getString("title_html") shouldBe Some(
+        "Current <span>Exhibition</span>"
+      )
+      result.getString("kind") shouldBe Some("special")
+      result.getString("nested_kind") shouldBe Some("special")
+      result.getString("page_title") shouldBe Some("Projection Museum")
+      result.getString("context") shouldBe Some("Gallery 1")
+      result.getString("json_ld") shouldBe Some(
+        "{\"name\":\"Structured Exhibition\"}"
+      )
+    }
+
+    "extract records through an inline rule using the same DOM primitives" in {
+      Given("an ArtScene-style rule with selector fallback and required fields")
+      val rule = ExtractionRule(
+        name = Some("artscene-basic-exhibition"),
+        version = Some("1"),
+        record_selectors = Vector(".missing-card", "article.exhibition"),
+        selector_policy = RecordSelectorPolicy.first_non_empty,
+        fields = Vector(
+          ExtractionFieldRule(
+            "title",
+            Some(true),
+            Vector(
+              FieldSourceRule(
+                FieldSourceKind.text,
+                Some("h2"),
+                None,
+                None,
+                None,
+                Vector.empty
+              )
+            ),
+            Vector.empty
+          ),
+          ExtractionFieldRule(
+            "source_url",
+            Some(true),
+            Vector(
+              FieldSourceRule(
+                FieldSourceKind.resolved_url,
+                Some("a.detail"),
+                Some("href"),
+                None,
+                None,
+                Vector.empty
+              )
+            ),
+            Vector.empty
+          )
+        ),
+        filters = Vector.empty,
+        deduplicate_fields = Vector("source_url")
+      )
+      val request = ExtractRecordsRequest(
+        _museum_html,
+        Some("https://museum.example/exhibitions/"),
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords evaluates the inline rule")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("generic records and effective rule identity are returned")
+      result.records should have size 2
+      result.records.map(_.getString("title")) should contain allOf (
+        Some("光と色の展覧会"),
+        Some("次回企画展")
+      )
+      result.records.head.getString("source_url") shouldBe Some(
+        "https://museum.example/exhibitions/light-and-color"
+      )
+      result.effective_rule_name shouldBe Some("artscene-basic-exhibition")
+      result.effective_rule_version shouldBe Some("1")
+      result.diagnostics shouldBe empty
+    }
+
+    "reject ambiguous rule sources before parsing HTML" in {
+      Given("a request that supplies both an inline and named rule")
+      val rule = ExtractionRule(
+        None,
+        None,
+        Vector("article"),
+        RecordSelectorPolicy.union,
+        Vector.empty,
+        Vector.empty,
+        Vector.empty
+      )
+      val request = ExtractRecordsRequest(
+        "<html/>",
+        None,
+        Some(rule),
+        Some("named-rule"),
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords resolves the rule source")
+      val result = DomExtraction.extractRecords(request)
+
+      Then("the request fails rather than merging rule definitions")
+      result shouldBe a[Consequence.Failure[_]]
+      result
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("either inline_rule or rule_name")
+    }
+
+    "return structured failures for invalid nested selectors" in {
+      Given("a valid record selector with an invalid nested field selector")
+      val request = SelectDomElementsRequest(
+        _museum_html,
+        None,
+        "article.exhibition",
+        Vector(
+          DomProjection(
+            "title",
+            DomProjectionSource.nested_text,
+            Some("["),
+            None,
+            None,
+            None,
+            None
+          )
+        ),
+        None,
+        None
+      )
+
+      When("SelectDomElements evaluates the nested selector")
+      val result = DomExtraction.selectDomElements(request)
+
+      Then("the selector error remains inside Consequence")
+      result shouldBe a[Consequence.Failure[_]]
+      result
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("Invalid CSS selector")
+    }
+
+    "reject baseline request fields that are not implemented" in {
+      Given("an inline rule request carrying runtime context")
+      val rule = ExtractionRule(
+        None,
+        None,
+        Vector("article"),
+        RecordSelectorPolicy.union,
+        Vector.empty,
+        Vector.empty,
+        Vector.empty
+      )
+      val request = ExtractRecordsRequest(
+        "<html><body><article/></body></html>",
+        None,
+        Some(rule),
+        None,
+        None,
+        Some(org.goldenport.record.Record.data("locale" -> "ja")),
+        None,
+        None
+      )
+
+      When("ExtractRecords validates the baseline capability set")
+      val result = DomExtraction.extractRecords(request)
+
+      Then("context is rejected instead of being silently ignored")
+      result shouldBe a[Consequence.Failure[_]]
+      result
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("context is not implemented")
+    }
+  }
+
+  private def _success[A](result: Consequence[A]): A =
+    result.toOption.getOrElse(fail(result.toString))
+
+  private val _museum_html =
+    """
+      |<html>
+      |  <head><title>サンプル美術館</title></head>
+      |  <body>
+      |    <article class="exhibition">
+      |      <h2>光と色の展覧会</h2>
+      |      <p class="period">2026年7月1日 - 9月30日</p>
+      |      <a class="detail" href="light-and-color">詳細</a>
+      |    </article>
+      |    <article class="exhibition">
+      |      <h2>次回企画展</h2>
+      |      <p class="period">2026年10月1日 - 12月20日</p>
+      |      <a class="detail" href="next">詳細</a>
+      |    </article>
+      |  </body>
+      |</html>
+      |""".stripMargin
+}

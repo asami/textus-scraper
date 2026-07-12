@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 10, 2026
- * @version Jul. 12, 2026
+ * @version Jul. 13, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper.impl
@@ -12,7 +12,7 @@ import org.goldenport.cncf.component.{Component, ComponentCreate, ComponentId}
 import org.goldenport.cncf.spi.toolchain.runner.ToolchainRunnerSocket
 import org.goldenport.cncf.unitofwork.ExecUowM
 import org.goldenport.protocol.operation.OperationResponse
-import org.simplemodeling.textus.scraper.value.{BrowserIdentityProfile, BrowserWaitMode, FetchPageResult, NavigateSiteResult, RenderPageResult, ScrapedLink as ScrapedLinkValue, SourceContextPage as SourceContextPageValue, SourceNavigationFailure as SourceNavigationFailureValue}
+import org.simplemodeling.textus.scraper.value.{BrowserIdentityProfile, BrowserWaitMode, ExtractRecordsResult, FetchPageResult, NavigateSiteResult, RenderPageResult, ScrapedLink as ScrapedLinkValue, SelectDomElementsResult, SourceContextPage as SourceContextPageValue, SourceNavigationFailure as SourceNavigationFailureValue}
 
 final class ComponentFactory extends Component.BundleFactory {
   def primaryFactory: Component.PrimaryComponentFactory =
@@ -79,6 +79,18 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
   ): RenderPageActionCall =
     RenderPageActionCallImpl(core, action)
 
+  override def createSelectDomElementsActionCall(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    action: SelectDomElementsRequest
+  ): SelectDomElementsActionCall =
+    SelectDomElementsActionCallImpl(core, action)
+
+  override def createExtractRecordsActionCall(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    action: ExtractRecordsRequest
+  ): ExtractRecordsActionCall =
+    ExtractRecordsActionCallImpl(core, action)
+
   override def createExtractEventsActionCall(
     core: org.goldenport.cncf.action.ActionCall.Core,
     action: ExtractEventsRequest
@@ -107,6 +119,22 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
   ) extends RenderPageActionCall {
     protected def build_Program: ExecUowM[OperationResponse] =
       exec_from(_render_page(core, action.record)).map(x => OperationResponse(x.toRecord()))
+  }
+
+  private final case class SelectDomElementsActionCallImpl(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    override val action: SelectDomElementsRequest
+  ) extends SelectDomElementsActionCall {
+    protected def build_Program: ExecUowM[OperationResponse] =
+      exec_from(_select_dom_elements(action.record)).map(x => OperationResponse(x.toRecord()))
+  }
+
+  private final case class ExtractRecordsActionCallImpl(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    override val action: ExtractRecordsRequest
+  ) extends ExtractRecordsActionCall {
+    protected def build_Program: ExecUowM[OperationResponse] =
+      exec_from(_extract_records(action.record)).map(x => OperationResponse(x.toRecord()))
   }
 
   private def _fetch_page(
@@ -155,6 +183,18 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
       case None =>
         Consequence.resourceInvalid("NavigateSiteRequest.url is required")
     }
+
+  private def _select_dom_elements(
+    request: org.goldenport.record.Record
+  ): Consequence[SelectDomElementsResult] =
+    org.simplemodeling.textus.scraper.value.SelectDomElementsRequest.createC(request)
+      .flatMap(DomExtraction.selectDomElements)
+
+  private def _extract_records(
+    request: org.goldenport.record.Record
+  ): Consequence[ExtractRecordsResult] =
+    org.simplemodeling.textus.scraper.value.ExtractRecordsRequest.createC(request)
+      .flatMap(DomExtraction.extractRecords)
 
   private def _render_page(
     core: org.goldenport.cncf.action.ActionCall.Core,

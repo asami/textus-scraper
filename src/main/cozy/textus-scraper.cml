@@ -74,6 +74,18 @@ Operations for reusable source scraping.
 - input :: NavigateSiteRequest
 - output :: NavigateSiteResult
 
+#### SelectDomElements
+
+- type :: QUERY
+- input :: SelectDomElementsRequest
+- output :: SelectDomElementsResult
+
+#### ExtractRecords
+
+- type :: QUERY
+- input :: ExtractRecordsRequest
+- output :: ExtractRecordsResult
+
 #### ExtractEvents
 
 - type :: QUERY
@@ -217,6 +229,62 @@ Operations for reusable source scraping.
 |-------+--------+--------------|
 | value | string | 1            |
 
+## ScrapedFieldName
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## ScrapedFieldValue
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## HtmlAttributeName
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## ExtractionRuleName
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## ExtractionRuleVersion
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## NormalizationKind
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## RecordFilterKind
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
 # VALUE
 
 ## FetchPageRequest
@@ -262,6 +330,126 @@ Operations for reusable source scraping.
 | selectors | CssSelector | *            |
 | offset    | int         | ?            |
 | limit     | int         | ?            |
+
+## DomProjection
+
+### Attribute
+
+| name           | type                | multiplicity |
+|----------------+---------------------+--------------|
+| field_name     | ScrapedFieldName    | 1            |
+| source         | DomProjectionSource | 1            |
+| selector       | CssSelector         | ?            |
+| attribute_name | HtmlAttributeName   | ?            |
+| stop_selector  | CssSelector         | ?            |
+| max_elements   | int                 | ?            |
+| max_chars      | int                 | ?            |
+
+## SelectDomElementsRequest
+
+### Attribute
+
+| name        | type          | multiplicity | confidentiality |
+|-------------+---------------+--------------+-----------------|
+| body        | ScrapedHtml   | 1            | sensitive       |
+| base_url    | ScrapeUrl     | ?            |                 |
+| selector    | CssSelector   | 1            |                 |
+| projections | DomProjection | *            |                 |
+| offset      | int           | ?            |                 |
+| limit       | int           | ?            |                 |
+
+## RuleParameter
+
+### Attribute
+
+| name  | type               | multiplicity |
+|-------+--------------------+--------------|
+| name  | ScrapedFieldName   | 1            |
+| value | ScrapedFieldValue  | 1            |
+
+## FieldSourceRule
+
+### Attribute
+
+| name            | type               | multiplicity |
+|-----------------+--------------------+--------------|
+| source          | FieldSourceKind    | 1            |
+| selector        | CssSelector        | ?            |
+| attribute_name  | HtmlAttributeName  | ?            |
+| reference_field | ScrapedFieldName   | ?            |
+| constant_value  | ScrapedFieldValue  | ?            |
+| parameters      | RuleParameter      | *            |
+
+## NormalizationRule
+
+### Attribute
+
+| name       | type              | multiplicity |
+|------------+-------------------+--------------|
+| kind       | NormalizationKind | 1            |
+| parameters | RuleParameter     | *            |
+
+## ExtractionFieldRule
+
+### Attribute
+
+| name        | type              | multiplicity |
+|-------------+-------------------+--------------|
+| name        | ScrapedFieldName  | 1            |
+| required    | boolean           | ?            |
+| candidates  | FieldSourceRule   | *            |
+| normalizers | NormalizationRule | *            |
+
+## RecordFilterRule
+
+### Attribute
+
+| name       | type             | multiplicity |
+|------------+------------------+--------------|
+| kind       | RecordFilterKind | 1            |
+| field_name | ScrapedFieldName | ?            |
+| value      | ScrapedFieldValue | ?           |
+| parameters | RuleParameter    | *            |
+
+## ExtractionRule
+
+### Attribute
+
+| name               | type                 | multiplicity |
+|--------------------+----------------------+--------------|
+| name               | ExtractionRuleName   | ?            |
+| version            | ExtractionRuleVersion | ?           |
+| record_selectors   | CssSelector          | *            |
+| selector_policy    | RecordSelectorPolicy | 1            |
+| fields             | ExtractionFieldRule  | *            |
+| filters            | RecordFilterRule     | *            |
+| deduplicate_fields | ScrapedFieldName     | *            |
+
+## ExtractRecordsRequest
+
+### Attribute
+
+| name         | type                  | multiplicity | confidentiality |
+|--------------+-----------------------+--------------+-----------------|
+| body         | ScrapedHtml           | 1            | sensitive       |
+| base_url     | ScrapeUrl             | ?            |                 |
+| inline_rule  | ExtractionRule        | ?            |                 |
+| rule_name    | ExtractionRuleName    | ?            |                 |
+| rule_version | ExtractionRuleVersion | ?            |                 |
+| context      | record                | ?            | sensitive       |
+| offset       | int                   | ?            |                 |
+| limit        | int                   | ?            |                 |
+
+## ScrapeDiagnostic
+
+### Attribute
+
+| name       | type               | multiplicity |
+|------------+--------------------+--------------|
+| kind       | ScrapeErrorKind    | 1            |
+| message    | ScrapeErrorMessage | 1            |
+| field_name | ScrapedFieldName   | ?            |
+| selector   | CssSelector        | ?            |
 
 ## SourceContextPage
 
@@ -367,6 +555,34 @@ OperationResult
 |--------+--------------+--------------|
 | events | ScrapedEvent | *            |
 
+## SelectDomElementsResult
+
+### EXTENDS
+
+OperationResult
+
+### Attribute
+
+| name        | type             | multiplicity | confidentiality |
+|-------------+------------------+--------------+-----------------|
+| elements    | record           | *            | sensitive       |
+| diagnostics | ScrapeDiagnostic | *            |                 |
+
+## ExtractRecordsResult
+
+### EXTENDS
+
+OperationResult
+
+### Attribute
+
+| name                   | type                  | multiplicity | confidentiality |
+|------------------------+-----------------------+--------------+-----------------|
+| records                | record                | *            | sensitive       |
+| diagnostics            | ScrapeDiagnostic      | *            |                 |
+| effective_rule_name    | ExtractionRuleName    | ?            |                 |
+| effective_rule_version | ExtractionRuleVersion | ?            |                 |
+
 # POWERTYPE
 
 ## BrowserWaitMode
@@ -387,3 +603,44 @@ package = org.simplemodeling.textus.scraper.value
 | ---                         | ---                         |
 | standard                    | Standard                    |
 | reviewed_site_compatibility | Reviewed site compatibility |
+
+## DomProjectionSource
+
+package = org.simplemodeling.textus.scraper.value
+
+| name                    | label                   |
+| ---                     | ---                     |
+| text                    | Text                    |
+| own_text                | Own text                |
+| html                    | HTML                    |
+| attribute               | Attribute               |
+| resolved_url            | Resolved URL            |
+| nested_text             | Nested text             |
+| nested_attribute        | Nested attribute        |
+| page_title              | Page title              |
+| following_siblings_text | Following siblings text |
+| json_ld_text            | JSON-LD text            |
+
+## FieldSourceKind
+
+package = org.simplemodeling.textus.scraper.value
+
+| name             | label            |
+| ---              | ---              |
+| text             | Text             |
+| own_text         | Own text         |
+| html             | HTML             |
+| attribute        | Attribute        |
+| resolved_url     | Resolved URL     |
+| page_title       | Page title       |
+| constant_value   | Constant value   |
+| reference_field  | Reference field  |
+
+## RecordSelectorPolicy
+
+package = org.simplemodeling.textus.scraper.value
+
+| name            | label           |
+| ---             | ---             |
+| first_non_empty | First non-empty |
+| union           | Union           |

@@ -1,0 +1,525 @@
+/*
+ * @since   Jul. 13, 2026
+ * @version Jul. 13, 2026
+ * @author  ASAMI, Tomoharu
+ */
+package org.simplemodeling.textus.scraper.impl
+
+import java.net.URI
+import scala.jdk.CollectionConverters.*
+import cats.syntax.all.*
+import org.goldenport.Consequence
+import org.goldenport.record.Record
+import org.jsoup.Jsoup
+import org.jsoup.nodes.{Document, Element}
+import org.simplemodeling.textus.scraper.value.{
+  DomProjection,
+  DomProjectionSource,
+  ExtractRecordsRequest,
+  ExtractRecordsResult,
+  ExtractionFieldRule,
+  FieldSourceKind,
+  FieldSourceRule,
+  RecordSelectorPolicy,
+  ScrapeDiagnostic,
+  SelectDomElementsRequest,
+  SelectDomElementsResult
+}
+
+private[scraper] object DomExtraction {
+  private val _default_limit = 100
+  private val _maximum_limit = 1000
+
+  def selectDomElements(
+      request: SelectDomElementsRequest
+  ): Consequence[SelectDomElementsResult] =
+    _document(request.body, request.base_url).flatMap { document =>
+      _select(document, request.selector).flatMap { selected =>
+        _window(selected, request.offset, request.limit)
+          .traverse(element =>
+            _project_element(document, element, request.base_url, request.projections)
+          )
+          .map { elements =>
+            val diagnostics =
+              if (selected.isEmpty)
+                Vector(
+                  ScrapeDiagnostic(
+                    "no_match",
+                    s"Selector matched no elements: ${request.selector}",
+                    None,
+                    Some(request.selector)
+                  )
+                )
+              else
+                Vector.empty
+            SelectDomElementsResult(elements, diagnostics)
+          }
+      }
+    }
+
+  def extractRecords(
+      request: ExtractRecordsRequest
+  ): Consequence[ExtractRecordsResult] =
+    _resolve_inline_rule(request).flatMap { rule =>
+      _validate_baseline_request(request, rule).flatMap { _ =>
+        _document(request.body, request.base_url).flatMap { document =>
+          _record_elements(
+            document,
+            rule.record_selectors,
+            rule.selector_policy
+          ).flatMap { elements =>
+            elements
+              .traverse(element =>
+                _extract_record(document, element, request.base_url, rule.fields)
+              )
+              .map { extracted =>
+                val accepted = extracted.collect {
+                  case ExtractedRecord(Some(record), _) => record
+                }
+                val diagnostics = extracted.flatMap(_.diagnostics) ++
+                  (if (elements.isEmpty)
+                     Vector(
+                       ScrapeDiagnostic(
+                         "no_match",
+                         "Extraction rule matched no record elements",
+                         None,
+                         None
+                       )
+                     )
+                   else
+                     Vector.empty)
+                val deduplicated =
+                  _deduplicate(accepted, rule.deduplicate_fields)
+                ExtractRecordsResult(
+                  _window(deduplicated, request.offset, request.limit),
+                  diagnostics,
+                  rule.name,
+                  rule.version
+                )
+              }
+          }
+        }
+      }
+    }
+
+  private def _project_element(
+      document: Document,
+      element: Element,
+      baseurl: Option[String],
+      projections: Vector[DomProjection]
+  ): Consequence[Record] =
+    projections
+      .foldLeft(Consequence.success(Vector.empty[(String, Any)])) {
+        (result, projection) =>
+          result.flatMap { fields =>
+            _projection_value(document, element, baseurl, projection).map {
+              case Some(value) => fields :+ (projection.field_name -> value)
+              case None        => fields
+            }
+          }
+      }
+      .map(fields => Record.dataAuto(fields*))
+
+  private def _resolve_inline_rule(
+      request: ExtractRecordsRequest
+  ): Consequence[org.simplemodeling.textus.scraper.value.ExtractionRule] =
+    (request.inline_rule, request.rule_name) match {
+      case (Some(_), Some(_)) =>
+        Consequence.resourceInvalid(
+          "ExtractRecords accepts either inline_rule or rule_name, not both"
+        )
+      case (Some(rule), None) =>
+        Consequence.success(rule)
+      case (None, Some(name)) =>
+        Consequence.resourceInvalid(
+          s"Named extraction rule is not available in this baseline: $name"
+        )
+      case (None, None) =>
+        Consequence.resourceInvalid(
+          "ExtractRecords requires inline_rule or rule_name"
+        )
+    }
+
+  private def _validate_baseline_request(
+      request: ExtractRecordsRequest,
+      rule: org.simplemodeling.textus.scraper.value.ExtractionRule
+  ): Consequence[Unit] =
+    if (request.context.nonEmpty)
+      Consequence.resourceInvalid(
+        "ExtractRecords context is not implemented in this baseline"
+      )
+    else if (request.inline_rule.nonEmpty && request.rule_version.nonEmpty)
+      Consequence.resourceInvalid(
+        "ExtractRecords rule_version applies only to named rules"
+      )
+    else if (rule.fields.exists(_.normalizers.nonEmpty))
+      Consequence.resourceInvalid(
+        "ExtractRecords normalization rules are not implemented in this baseline"
+      )
+    else if (rule.filters.nonEmpty)
+      Consequence.resourceInvalid(
+        "ExtractRecords filters are not implemented in this baseline"
+      )
+    else if (rule.fields.exists(_.candidates.exists(_.parameters.nonEmpty)))
+      Consequence.resourceInvalid(
+        "ExtractRecords field source parameters are not implemented in this baseline"
+      )
+    else
+      Consequence.unit
+
+  private def _document(
+      body: String,
+      baseurl: Option[String]
+  ): Consequence[Document] =
+    try {
+      Consequence.success(Jsoup.parse(body, baseurl.getOrElse("")))
+    } catch {
+      case e: IllegalArgumentException =>
+        Consequence.resourceInvalid(e.getMessage)
+    }
+
+  private def _select(
+      element: Element,
+      selector: String
+  ): Consequence[Vector[Element]] =
+    try {
+      Consequence.success(element.select(selector).asScala.toVector)
+    } catch {
+      case e: org.jsoup.select.Selector.SelectorParseException =>
+        Consequence.resourceInvalid(
+          s"Invalid CSS selector '$selector': ${e.getMessage}"
+        )
+      case e: IllegalArgumentException =>
+        Consequence.resourceInvalid(
+          s"Invalid CSS selector '$selector': ${e.getMessage}"
+        )
+    }
+
+  private def _record_elements(
+      document: Document,
+      selectors: Vector[String],
+      policy: RecordSelectorPolicy
+  ): Consequence[Vector[Element]] =
+    if (selectors.isEmpty)
+      Consequence.resourceInvalid(
+        "ExtractionRule.record_selectors must not be empty"
+      )
+    else
+      policy match {
+        case RecordSelectorPolicy.first_non_empty =>
+          selectors.foldLeft(Consequence.success(Vector.empty[Element])) {
+            (result, selector) =>
+              result.flatMap { current =>
+                if (current.nonEmpty) Consequence.success(current)
+                else _select(document, selector)
+              }
+          }
+        case RecordSelectorPolicy.union =>
+          selectors.foldLeft(Consequence.success(Vector.empty[Element])) {
+            (result, selector) =>
+              result.flatMap(current =>
+                _select(document, selector).map(xs => (current ++ xs).distinct)
+              )
+          }
+        case _ =>
+          Consequence.resourceInvalid(
+            s"Unsupported record selector policy: ${policy.value}"
+          )
+      }
+
+  private final case class ExtractedRecord(
+      record: Option[Record],
+      diagnostics: Vector[ScrapeDiagnostic]
+  )
+
+  private def _extract_record(
+      document: Document,
+      element: Element,
+      baseurl: Option[String],
+      fields: Vector[ExtractionFieldRule]
+  ): Consequence[ExtractedRecord] = {
+    val initial =
+      (Vector.empty[(String, Any)], Vector.empty[ScrapeDiagnostic], false)
+    fields
+      .foldLeft(Consequence.success(initial)) { (result, field) =>
+        result.flatMap {
+          case (current, currentdiagnostics, currentrejected) =>
+            val currentrecord = Record.dataAuto(current*)
+            _first_field_value(
+              document,
+              element,
+              baseurl,
+              currentrecord,
+              field.candidates
+            ).map {
+              case Some(value) =>
+                (
+                  current :+ (field.name -> value),
+                  currentdiagnostics,
+                  currentrejected
+                )
+              case None if field.required.contains(true) =>
+                val diagnostic = ScrapeDiagnostic(
+                  "no_match",
+                  s"Required field has no value: ${field.name}",
+                  Some(field.name),
+                  None
+                )
+                (current, currentdiagnostics :+ diagnostic, true)
+              case None =>
+                (current, currentdiagnostics, currentrejected)
+            }
+        }
+      }
+      .map { case (values, diagnostics, rejected) =>
+        ExtractedRecord(
+          if (rejected) None else Some(Record.dataAuto(values*)),
+          diagnostics
+        )
+      }
+  }
+
+  private def _first_field_value(
+      document: Document,
+      element: Element,
+      baseurl: Option[String],
+      current: Record,
+      sources: Vector[FieldSourceRule]
+  ): Consequence[Option[Any]] =
+    sources.foldLeft(Consequence.success(Option.empty[Any])) {
+      (result, source) =>
+        result.flatMap {
+          case value @ Some(_) => Consequence.success(value)
+          case None => _field_value(document, element, baseurl, current, source)
+        }
+    }
+
+  private def _projection_value(
+      document: Document,
+      element: Element,
+      baseurl: Option[String],
+      projection: DomProjection
+  ): Consequence[Option[Any]] =
+    projection.source match {
+      case DomProjectionSource.page_title =>
+        Consequence.success(
+          _bounded_values(
+            Vector(document.title()),
+            projection.max_elements,
+            projection.max_chars
+          )
+        )
+      case DomProjectionSource.following_siblings_text =>
+        _following_siblings_text(
+          element,
+          projection.stop_selector,
+          projection.max_elements
+        ).map(values =>
+          _bounded_values(values, projection.max_elements, projection.max_chars)
+        )
+      case DomProjectionSource.json_ld_text =>
+        val selector =
+          projection.selector.getOrElse("script[type=application/ld+json]")
+        _targets(document, Some(selector)).map { targets =>
+          val values = targets.map(x =>
+            Option(x.data()).filter(_.nonEmpty).getOrElse(x.html())
+          )
+          _bounded_values(values, projection.max_elements, projection.max_chars)
+        }
+      case source =>
+        _targets(element, projection.selector).map { targets =>
+          val values = source match {
+            case DomProjectionSource.text     => targets.map(_.text())
+            case DomProjectionSource.own_text => targets.map(_.ownText())
+            case DomProjectionSource.html     => targets.map(_.html())
+            case DomProjectionSource.attribute =>
+              _attributes(
+                targets,
+                projection.attribute_name,
+                resolved = false,
+                baseurl
+              )
+            case DomProjectionSource.resolved_url =>
+              _attributes(
+                targets,
+                projection.attribute_name,
+                resolved = true,
+                baseurl
+              )
+            case DomProjectionSource.nested_text => targets.map(_.text())
+            case DomProjectionSource.nested_attribute =>
+              _attributes(
+                targets,
+                projection.attribute_name,
+                resolved = false,
+                baseurl
+              )
+            case _ => Vector.empty
+          }
+          _bounded_values(
+            values,
+            projection.max_elements,
+            projection.max_chars
+          )
+        }
+    }
+
+  private def _field_value(
+      document: Document,
+      element: Element,
+      baseurl: Option[String],
+      current: Record,
+      source: FieldSourceRule
+  ): Consequence[Option[Any]] =
+    source.source match {
+      case FieldSourceKind.page_title =>
+        Consequence.success(_bounded_values(Vector(document.title()), Some(1), None))
+      case FieldSourceKind.constant_value =>
+        Consequence.success(_bounded_values(source.constant_value.toVector, Some(1), None))
+      case FieldSourceKind.reference_field =>
+        Consequence.success(
+          _bounded_values(
+            source.reference_field.flatMap(current.getAny).toVector,
+            Some(1),
+            None
+          )
+        )
+      case kind =>
+        _targets(element, source.selector).map { targets =>
+          val values = kind match {
+            case FieldSourceKind.text     => targets.map(_.text())
+            case FieldSourceKind.own_text => targets.map(_.ownText())
+            case FieldSourceKind.html     => targets.map(_.html())
+            case FieldSourceKind.attribute =>
+              _attributes(
+                targets,
+                source.attribute_name,
+                resolved = false,
+                baseurl
+              )
+            case FieldSourceKind.resolved_url =>
+              _attributes(
+                targets,
+                source.attribute_name,
+                resolved = true,
+                baseurl
+              )
+            case _ => Vector.empty
+          }
+          _bounded_values(values, Some(1), None)
+        }
+    }
+
+  private def _targets(
+      element: Element,
+      selector: Option[String]
+  ): Consequence[Vector[Element]] =
+    selector match {
+      case Some(value) => _select(element, value)
+      case None        => Consequence.success(Vector(element))
+    }
+
+  private def _attributes(
+      elements: Vector[Element],
+      attributename: Option[String],
+      resolved: Boolean,
+      baseurl: Option[String]
+  ): Vector[String] =
+    attributename.toVector.flatMap { name =>
+      elements.map { element =>
+        if (resolved) {
+          val absolute = element.absUrl(name)
+          if (absolute.nonEmpty) absolute
+          else _resolve_url(baseurl, element.attr(name)).getOrElse("")
+        } else {
+          element.attr(name)
+        }
+      }
+    }
+
+  private def _resolve_url(
+      baseurl: Option[String],
+      value: String
+  ): Option[String] =
+    baseurl.flatMap { base =>
+      try Some(URI.create(base).resolve(value).toString)
+      catch { case _: IllegalArgumentException => None }
+    }
+
+  private def _following_siblings_text(
+      element: Element,
+      stopselector: Option[String],
+      maxelements: Option[Int]
+  ): Consequence[Vector[String]] =
+    try {
+      val limit = _bounded_limit(maxelements)
+      Consequence.success(
+        element
+          .nextElementSiblings()
+          .asScala
+          .toVector
+          .takeWhile(x => !stopselector.exists(x.is))
+          .take(limit)
+          .map(_.text())
+      )
+    } catch {
+      case e: org.jsoup.select.Selector.SelectorParseException =>
+        Consequence.resourceInvalid(
+          s"Invalid stop CSS selector '${stopselector.getOrElse("")}': ${e.getMessage}"
+        )
+      case e: IllegalArgumentException =>
+        Consequence.resourceInvalid(
+          s"Invalid stop CSS selector '${stopselector.getOrElse("")}': ${e.getMessage}"
+        )
+    }
+
+  private def _bounded_values(
+      values: Vector[Any],
+      maxelements: Option[Int],
+      maxchars: Option[Int]
+  ): Option[Any] = {
+    val normalized = values
+      .flatMap {
+        case null => None
+        case value: String =>
+          Option(
+            HtmlPageExtractor
+              .compactText(value, maxchars.getOrElse(Int.MaxValue))
+          ).filter(_.nonEmpty)
+        case value => Some(value)
+      }
+      .take(_bounded_limit(maxelements))
+    normalized match {
+      case Vector()      => None
+      case Vector(value) => Some(value)
+      case values        => Some(values)
+    }
+  }
+
+  private def _window[A](
+      values: Vector[A],
+      offset: Option[Int],
+      limit: Option[Int]
+  ): Vector[A] =
+    values.drop(offset.getOrElse(0).max(0)).take(_bounded_limit(limit))
+
+  private def _bounded_limit(limit: Option[Int]): Int =
+    limit.getOrElse(_default_limit).max(0).min(_maximum_limit)
+
+  private def _deduplicate(
+      records: Vector[Record],
+      fields: Vector[String]
+  ): Vector[Record] =
+    if (fields.isEmpty)
+      records
+    else
+      records
+        .foldLeft((Vector.empty[Record], Set.empty[Vector[String]])) {
+          case ((result, seen), record) =>
+            val key = fields
+              .map(field => record.getAny(field).map(_.toString).getOrElse(""))
+            if (seen.contains(key)) (result, seen)
+            else (result :+ record, seen + key)
+        }
+        ._1
+}
