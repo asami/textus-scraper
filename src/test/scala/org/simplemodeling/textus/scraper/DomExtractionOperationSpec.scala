@@ -78,7 +78,12 @@ final class DomExtractionOperationSpec
                 Vector.empty
               )
             ),
-            Vector.empty
+            Vector(
+              NormalizationRule(
+                "remove_stop_words",
+                Vector(RuleParameter("value", "開催中の展覧会"))
+              )
+            )
           )
         ),
         Vector.empty,
@@ -90,7 +95,7 @@ final class DomExtractionOperationSpec
       val result = _execute(
         component,
         "ExtractRecords",
-        Property("body", "<article><h2>Cafe\u0301   Exhibition</h2></article>", None),
+        Property("body", "<article><h2>開催中の展覧会 Cafe\u0301   Exhibition</h2></article>", None),
         Property("inline_rule", rule.toRecord(), None)
       )
 

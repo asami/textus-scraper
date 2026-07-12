@@ -54,8 +54,10 @@ to Textus Scraper.
 
 Extracts generic CNCF `Record` values through a typed inline rule. The current
 baseline supports record selector fallback/union, required fields, ordered
-field sources, resolved URLs, and deduplication. Named rules, normalization,
-filters, and linked-detail merge are not yet available and fail explicitly.
+field sources, resolved URLs, deduplication, CNCF `display-safe-v1`, ordered
+`remove_stop_words`, and `empty_to_null`. Stop words use repeated `value`
+parameters. Named rules, other normalizers, filters, and linked-detail merge
+are not yet available and fail explicitly.
 
 ### ExtractEvents
 

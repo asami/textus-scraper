@@ -337,6 +337,75 @@ final class DomExtractionSpec
       result.records.head.getString("title") shouldBe Some("ART123 ハンカク")
     }
 
+    "apply ordered stop-word and empty-value normalization" in {
+      Given("two exhibition headings where one contains only a removable label")
+      val rule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "remove_stop_words",
+            Vector(RuleParameter("value", "開催中の展覧会"))
+          ),
+          NormalizationRule("empty_to_null", Vector.empty)
+        )
+      )
+      val request = ExtractRecordsRequest(
+        """<article><h2>開催中の展覧会 光と色</h2></article>
+          |<article><h2>開催中の展覧会</h2></article>""".stripMargin,
+        None,
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords runs the normalizers in declaration order")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("the useful title remains and the empty required record is rejected")
+      result.records.flatMap(_.getString("title")) shouldBe Vector("光と色")
+      result.diagnostics should have size 1
+      result.diagnostics.head.message should include("Required field")
+    }
+
+    "reject malformed and unknown normalization rules before extracting values" in {
+      Given("normalizers that are invalid even when their field selector has no value")
+      val malformedrule = _title_rule(
+        Vector(NormalizationRule("remove_stop_words", Vector.empty))
+      )
+      val unknownrule = _title_rule(
+        Vector(NormalizationRule("unknown_normalizer", Vector.empty))
+      )
+      val malformedrequest = ExtractRecordsRequest(
+        "<article><p>title is absent</p></article>",
+        None,
+        Some(malformedrule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+      val unknownrequest = malformedrequest.copy(inline_rule = Some(unknownrule))
+
+      When("ExtractRecords validates each rule before selecting field values")
+      val malformedresult = DomExtraction.extractRecords(malformedrequest)
+      val unknownresult = DomExtraction.extractRecords(unknownrequest)
+
+      Then("both invalid definitions fail without depending on extracted data")
+      malformedresult shouldBe a[Consequence.Failure[_]]
+      malformedresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("requires at least one non-empty value parameter")
+      unknownresult shouldBe a[Consequence.Failure[_]]
+      unknownresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("Unsupported normalization kind")
+    }
+
     "reject ambiguous rule sources before parsing HTML" in {
       Given("a request that supplies both an inline and named rule")
       val rule = ExtractionRule(
@@ -438,6 +507,35 @@ final class DomExtractionSpec
 
   private def _success[A](result: Consequence[A]): A =
     result.toOption.getOrElse(fail(result.toString))
+
+  private def _title_rule(
+      normalizers: Vector[NormalizationRule]
+  ): ExtractionRule =
+    ExtractionRule(
+      None,
+      None,
+      Vector("article"),
+      RecordSelectorPolicy.first_non_empty,
+      Vector(
+        ExtractionFieldRule(
+          "title",
+          Some(true),
+          Vector(
+            FieldSourceRule(
+              FieldSourceKind.text,
+              Some("h2"),
+              None,
+              None,
+              None,
+              Vector.empty
+            )
+          ),
+          normalizers
+        )
+      ),
+      Vector.empty,
+      Vector.empty
+    )
 
   private val _museum_html =
     """

@@ -214,6 +214,19 @@ Scraper does not redefine it. The CNCF normalization API is a prerequisite for
 the implementation stage. Current display-oriented `I18n*` values and locale
 formatting alone do not satisfy this canonicalization contract.
 
+The first stable scraper-specific normalization vocabulary is:
+
+- `remove_stop_words`: requires one or more `RuleParameter` entries named
+  `value`; removes each literal value in declaration order, then reapplies the
+  CNCF display-safe profile to canonicalize whitespace introduced by removal;
+- `empty_to_null`: converts an empty canonical string to a missing field value.
+
+Normalizers execute in declaration order. A missing required parameter, an
+unknown normalization kind, or application to a non-text value is a structured
+rule failure. If normalization removes a required field value, the record is
+rejected through the existing required-field diagnostic. Regex, alias, date,
+and date-range normalizers remain outside this initial vocabulary.
+
 ### Rule Resolution and Precedence
 
 `ExtractRecordsRequest` selects exactly one rule source:

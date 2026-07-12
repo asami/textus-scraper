@@ -22,6 +22,7 @@ import org.simplemodeling.textus.scraper.value.{
   ExtractionFieldRule,
   FieldSourceKind,
   FieldSourceRule,
+  NormalizationRule,
   RecordSelectorPolicy,
   ScrapeDiagnostic,
   SelectDomElementsRequest,
@@ -154,10 +155,6 @@ private[scraper] object DomExtraction {
       Consequence.resourceInvalid(
         "ExtractRecords rule_version applies only to named rules"
       )
-    else if (rule.fields.exists(_.normalizers.nonEmpty))
-      Consequence.resourceInvalid(
-        "ExtractRecords normalization rules are not implemented in this baseline"
-      )
     else if (rule.filters.nonEmpty)
       Consequence.resourceInvalid(
         "ExtractRecords filters are not implemented in this baseline"
@@ -167,7 +164,24 @@ private[scraper] object DomExtraction {
         "ExtractRecords field source parameters are not implemented in this baseline"
       )
     else
-      Consequence.unit
+      _validate_normalizers(rule.fields.flatMap(_.normalizers))
+
+  private def _validate_normalizers(
+      normalizers: Vector[NormalizationRule]
+  ): Consequence[Unit] =
+    normalizers.traverse_(_validate_normalizer)
+
+  private def _validate_normalizer(
+      normalizer: NormalizationRule
+  ): Consequence[Unit] =
+    _normalization_kind(normalizer) match {
+      case "remove_stop_words" => _stop_word_values(normalizer).map(_ => ())
+      case "empty_to_null" if normalizer.parameters.isEmpty => Consequence.unit
+      case "empty_to_null" =>
+        Consequence.resourceInvalid("empty_to_null does not accept parameters")
+      case other =>
+        Consequence.resourceInvalid(s"Unsupported normalization kind: $other")
+    }
 
   private def _document(
       body: String,
@@ -253,7 +267,7 @@ private[scraper] object DomExtraction {
               baseurl,
               currentrecord,
               field.candidates
-            ).map {
+            ).flatMap(_apply_normalizers(_, field.normalizers)).map {
               case Some(value) =>
                 (
                   current :+ (field.name -> value),
@@ -437,6 +451,62 @@ private[scraper] object DomExtraction {
       case other =>
         Consequence.success(other)
     }
+
+  private def _apply_normalizers(
+      value: Option[Any],
+      normalizers: Vector[NormalizationRule]
+  )(using ExecutionContext): Consequence[Option[Any]] =
+    normalizers.foldLeft(Consequence.success(value)) { (result, normalizer) =>
+      result.flatMap {
+        case None => Consequence.success(None)
+        case Some(text: String) => _apply_normalizer(text, normalizer)
+        case Some(other) =>
+          Consequence.resourceInvalid(
+            s"Normalization '${normalizer.kind}' requires text but received ${other.getClass.getSimpleName}"
+          )
+      }
+    }
+
+  private def _apply_normalizer(
+      text: String,
+      normalizer: NormalizationRule
+  )(using ExecutionContext): Consequence[Option[Any]] = {
+    _normalization_kind(normalizer) match {
+      case "remove_stop_words" =>
+        _stop_word_values(normalizer).flatMap { values =>
+          val removed = values.foldLeft(text) { (current, value) =>
+            current.replace(value, "")
+          }
+          TextNormalizer
+            .normalize(TextNormalizationRequest(removed))
+            .map(result => Some(result.text))
+        }
+      case "empty_to_null" =>
+        Consequence.success(Option(text).filter(_.nonEmpty))
+      case other =>
+        Consequence.resourceInvalid(s"Unsupported normalization kind: $other")
+    }
+  }
+
+  private def _normalization_kind(normalizer: NormalizationRule): String =
+    normalizer.kind.trim.toLowerCase(java.util.Locale.ROOT).replace('-', '_')
+
+  private def _stop_word_values(
+      normalizer: NormalizationRule
+  ): Consequence[Vector[String]] = {
+    val invalidnames = normalizer.parameters.filterNot(_.name == "value")
+    val values = normalizer.parameters.map(_.value)
+    if (invalidnames.nonEmpty)
+      Consequence.resourceInvalid(
+        "remove_stop_words accepts only value parameters"
+      )
+    else if (values.isEmpty || values.exists(_.isEmpty))
+      Consequence.resourceInvalid(
+        "remove_stop_words requires at least one non-empty value parameter"
+      )
+    else
+      Consequence.success(values)
+  }
 
   private def _targets(
       element: Element,
