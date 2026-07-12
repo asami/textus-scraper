@@ -89,7 +89,7 @@ Implement deterministic Chromium page rendering in textus-toolchain-runner.
 
 ## DS-04: Textus Scraper RenderPage Implementation
 
-Status: OPEN
+Status: DONE
 
 ### Objective
 
@@ -97,14 +97,14 @@ Bind the generated operation to ToolchainRunner and normalize its rendered HTML.
 
 ### Detailed Tasks
 
-- [ ] Add the ToolchainRunner socket to the Scraper component.
-- [ ] Introduce focused dynamic rendering logic behind ComponentFactory.
-- [ ] Convert CML request values to `RenderWebPageRequest` structurally.
-- [ ] Invoke ToolchainRunner through the installed SPI.
-- [ ] Normalize rendered HTML through `HtmlPageExtractor`.
-- [ ] Populate title, text, links, engine, browser, and timestamp.
-- [ ] Return deterministic failure when ToolchainRunner is unavailable.
-- [ ] Preserve `FetchPage` and `NavigateSite` behavior.
+- [x] Add the ToolchainRunner socket to the Scraper component.
+- [x] Introduce focused dynamic rendering logic behind ComponentFactory.
+- [x] Convert CML request values to `RenderWebPageRequest` structurally.
+- [x] Invoke ToolchainRunner through the installed SPI.
+- [x] Normalize rendered HTML through `HtmlPageExtractor`.
+- [x] Populate title, text, links, engine, browser, and timestamp.
+- [x] Return deterministic failure when ToolchainRunner is unavailable.
+- [x] Preserve `FetchPage` and `NavigateSite` behavior.
 
 ### Acceptance Criteria
 

@@ -9,9 +9,10 @@ import cats.syntax.all.*
 import org.simplemodeling.textus.scraper.ScraperComponent
 import org.goldenport.Consequence
 import org.goldenport.cncf.component.{Component, ComponentCreate, ComponentId}
+import org.goldenport.cncf.spi.toolchain.runner.ToolchainRunnerSocket
 import org.goldenport.cncf.unitofwork.ExecUowM
 import org.goldenport.protocol.operation.OperationResponse
-import org.simplemodeling.textus.scraper.value.{FetchPageResult, NavigateSiteResult, ScrapedLink as ScrapedLinkValue, SourceContextPage as SourceContextPageValue, SourceNavigationFailure as SourceNavigationFailureValue}
+import org.simplemodeling.textus.scraper.value.{FetchPageResult, NavigateSiteResult, RenderPageResult, ScrapedLink as ScrapedLinkValue, SourceContextPage as SourceContextPageValue, SourceNavigationFailure as SourceNavigationFailureValue}
 
 final class ComponentFactory extends Component.BundleFactory {
   def primaryFactory: Component.PrimaryComponentFactory =
@@ -42,7 +43,9 @@ abstract class ScraperParticipantFactoryBase extends ScraperComponent.Factory {
   override val entity: ScraperComponent.EntityServiceFactory = DefaultEntityServiceFactory()
 }
 
-final class ScraperPrimaryComponent extends ScraperComponent
+final class ScraperPrimaryComponent extends ScraperComponent with ToolchainRunnerSocket {
+  override def spiRequired: Boolean = false
+}
 
 object ScraperPrimaryFactory extends ScraperParticipantFactoryBase with Component.PrimaryComponentFactory {
   override protected def create_Component(params: ComponentCreate): Component =
@@ -74,7 +77,7 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
     core: org.goldenport.cncf.action.ActionCall.Core,
     action: RenderPageRequest
   ): RenderPageActionCall =
-    RenderPageActionCall(core, action)
+    RenderPageActionCallImpl(core, action)
 
   override def createExtractEventsActionCall(
     core: org.goldenport.cncf.action.ActionCall.Core,
@@ -96,6 +99,14 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
   ) extends NavigateSiteActionCall {
     protected def build_Program: ExecUowM[OperationResponse] =
       exec_from(_navigate_site(core, action.record)).map(x => OperationResponse(x.toRecord()))
+  }
+
+  private final case class RenderPageActionCallImpl(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    override val action: RenderPageRequest
+  ) extends RenderPageActionCall {
+    protected def build_Program: ExecUowM[OperationResponse] =
+      exec_from(_render_page(core, action.record)).map(x => OperationResponse(x.toRecord()))
   }
 
   private def _fetch_page(
@@ -143,6 +154,46 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
         ))
       case None =>
         Consequence.resourceInvalid("NavigateSiteRequest.url is required")
+    }
+
+  private def _render_page(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    request: org.goldenport.record.Record
+  ): Consequence[RenderPageResult] =
+    core.component.collect {
+      case socket: ToolchainRunnerSocket if socket.isSpiInstalled => socket.toolchainRunner
+    } match {
+      case Some(runner) =>
+        given org.goldenport.cncf.context.ExecutionContext = core.executionContext
+        request.getString("url") match {
+          case Some(url) =>
+            DynamicPageRenderingLogic.render(
+              runner,
+              DynamicPageRenderRequest(
+                url,
+                request.getString("wait_until").filter(_.nonEmpty),
+                request.getString("wait_for_selector").filter(_.nonEmpty),
+                request.getInt("timeout_seconds"),
+                request.getInt("max_text_chars")
+              )
+            ).map { rendered =>
+              RenderPageResult(
+                url = Some(rendered.requestedUrl),
+                final_url = Some(rendered.page.url),
+                status = Some(rendered.page.status),
+                title = rendered.page.title,
+                text = Some(rendered.page.text),
+                body = Some(rendered.page.body),
+                links = rendered.page.links.map(x => ScrapedLinkValue(x.url, x.label, x.score)),
+                engine = Some(rendered.engine),
+                browser = Some(rendered.browser),
+                rendered_at = Some(rendered.renderedAt)
+              )
+            }
+          case None => Consequence.resourceInvalid("RenderPageRequest.url is required")
+        }
+      case None =>
+        Consequence.serviceUnavailable("ToolchainRunner SPI is required for RenderPage")
     }
   }
 

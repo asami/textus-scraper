@@ -79,23 +79,24 @@ headers, credentials, or other sensitive payloads.
 - A (DONE): DS-01 — Freeze the dynamic rendering contract and open Phase 2.
 - B (DONE): DS-02 — Add provider-neutral browser rendering to ToolchainRunner.
 - C (DONE): DS-03 — Implement the Playwright/Chromium toolchain driver.
-- D (NEXT): DS-04 — Add and implement Textus Scraper `RenderPage`.
-- E (OPEN): DS-05 — Add executable specifications without external I/O.
+- D (DONE): DS-04 — Add and implement Textus Scraper `RenderPage`.
+- E (NEXT): DS-05 — Add executable specifications without external I/O.
 - F (OPEN): DS-06 — Verify packaged dynamic rendering through the launcher.
 - G (OPEN): DS-07 — Apply the explicit dynamic route to an ArtScene driver.
 - H (OPEN): DS-08 — Promote documentation and close Phase 2.
 
 Resume hint:
 
-- Start DS-04 by installing the ToolchainRunner socket on Textus Scraper and
-  binding `RenderPage` to the rendered HTML normalization logic.
+- Start DS-05 by specifying ToolchainRunner delegation, rendered HTML
+  normalization, confidentiality, and structured failure behavior with fake
+  providers only.
 
 ## 6. Development Items
 
 - [x] DS-01: Freeze the Phase 2 operation and security contract.
 - [x] DS-02: Extend the CNCF ToolchainRunner SPI.
 - [x] DS-03: Add the Playwright driver to textus-toolchain-runner.
-- [ ] DS-04: Implement `TextusScraperApi.RenderPage`.
+- [x] DS-04: Implement `TextusScraperApi.RenderPage`.
 - [ ] DS-05: Add focused executable specifications.
 - [ ] DS-06: Run a deterministic packaged Playwright smoke.
 - [ ] DS-07: Verify one explicit ArtScene dynamic source.
