@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 10, 2026
- * @version Jul. 11, 2026
+ * @version Jul. 12, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper.impl
@@ -69,6 +69,12 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
     action: NavigateSiteRequest
   ): NavigateSiteActionCall =
     NavigateSiteActionCallImpl(core, action)
+
+  override def createRenderPageActionCall(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    action: RenderPageRequest
+  ): RenderPageActionCall =
+    RenderPageActionCall(core, action)
 
   override def createExtractEventsActionCall(
     core: org.goldenport.cncf.action.ActionCall.Core,

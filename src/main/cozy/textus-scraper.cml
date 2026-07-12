@@ -62,6 +62,12 @@ Operations for reusable source scraping.
 - input :: FetchPageRequest
 - output :: FetchPageResult
 
+#### RenderPage
+
+- type :: COMMAND
+- input :: RenderPageRequest
+- output :: RenderPageResult
+
 #### NavigateSite
 
 - type :: QUERY
@@ -124,6 +130,22 @@ Operations for reusable source scraping.
 | value | string | 1            |
 
 ## ScrapedTimestamp
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## BrowserEngine
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
+## BrowserName
 
 ### Attribute
 
@@ -196,6 +218,18 @@ Operations for reusable source scraping.
 | name | type      | multiplicity |
 |------+-----------+--------------|
 | url  | ScrapeUrl | 1            |
+
+## RenderPageRequest
+
+### Attribute
+
+| name              | type            | multiplicity |
+|-------------------+-----------------+--------------|
+| url               | ScrapeUrl       | 1            |
+| wait_until        | BrowserWaitMode | ?            |
+| wait_for_selector | CssSelector     | ?            |
+| timeout_seconds   | int             | ?            |
+| max_text_chars    | int             | ?            |
 
 ## NavigateSiteRequest
 
@@ -290,6 +324,27 @@ OperationResult
 | body   | ScrapedHtml  | ?            | sensitive       |
 | links  | ScrapedLink  | *            |                 |
 
+## RenderPageResult
+
+### EXTENDS
+
+OperationResult
+
+### Attribute
+
+| name        | type             | multiplicity | confidentiality |
+|-------------+------------------+--------------+-----------------|
+| url         | ScrapeUrl        | ?            |                 |
+| final_url   | ScrapeUrl        | ?            |                 |
+| status      | int              | ?            |                 |
+| title       | ScrapedTitle     | ?            |                 |
+| text        | ScrapedText      | ?            |                 |
+| body        | ScrapedHtml      | ?            | sensitive       |
+| links       | ScrapedLink      | *            |                 |
+| engine      | BrowserEngine    | ?            |                 |
+| browser     | BrowserName      | ?            |                 |
+| rendered_at | ScrapedTimestamp | ?            |                 |
+
 ## ExtractEventsResult
 
 ### EXTENDS
@@ -301,3 +356,15 @@ OperationResult
 | name   | type         | multiplicity |
 |--------+--------------+--------------|
 | events | ScrapedEvent | *            |
+
+# POWERTYPE
+
+## BrowserWaitMode
+
+package = org.simplemodeling.textus.scraper.value
+
+| name             | label            |
+| ---              | ---              |
+| load             | Load             |
+| domcontentloaded | DOM content load |
+| networkidle      | Network idle     |

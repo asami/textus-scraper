@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 10, 2026
- * @version Jul. 11, 2026
+ * @version Jul. 12, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper
@@ -34,8 +34,8 @@ final class ComponentFactorySpec extends AnyWordSpec with Matchers with GivenWhe
         .spiOperations(TextusScraperApi.contract.name)
         .map(_.operation)
 
-      Then("static fetch and site navigation are part of the public component contract")
-      operations should contain allOf ("FetchPage", "NavigateSite", "ExtractEvents")
+      Then("static fetch, dynamic render, and site navigation are part of the public component contract")
+      operations should contain allOf ("FetchPage", "RenderPage", "NavigateSite", "ExtractEvents")
     }
   }
 }

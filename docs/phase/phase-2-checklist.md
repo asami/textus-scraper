@@ -15,7 +15,7 @@ and active work stack remain in `phase-2.md`.
 
 ## DS-01: Dynamic Rendering Contract
 
-Status: OPEN
+Status: DONE
 
 ### Objective
 
@@ -24,13 +24,13 @@ adding Playwright implementation code.
 
 ### Detailed Tasks
 
-- [ ] Add `RenderPage`, `RenderPageRequest`, and `RenderPageResult` to CML.
-- [ ] Add the `BrowserWaitMode` vocabulary.
-- [ ] Mark the rendered HTML body sensitive.
-- [ ] Keep `FetchPage` unchanged and prohibit implicit dynamic fallback.
-- [ ] Define deterministic validation for URL, wait mode, selector, timeout,
+- [x] Add `RenderPage`, `RenderPageRequest`, and `RenderPageResult` to CML.
+- [x] Add the `BrowserWaitMode` vocabulary.
+- [x] Mark the rendered HTML body sensitive.
+- [x] Keep `FetchPage` unchanged and prohibit implicit dynamic fallback.
+- [x] Define deterministic validation for URL, wait mode, selector, timeout,
       and text limit.
-- [ ] Update the static Textus Scraper specification with the dynamic operation
+- [x] Update the static Textus Scraper specification with the dynamic operation
       boundary.
 
 ### Acceptance Criteria
