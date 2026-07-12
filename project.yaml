@@ -17,6 +17,9 @@ publication:
 packaging:
   kind: car
   car:
+    dependencies:
+      local:
+        - "org.jsoup:jsoup:1.17.2"
     runtime:
       cncf:
         minimum: "0.5.0-SNAPSHOT"
