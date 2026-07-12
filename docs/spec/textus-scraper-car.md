@@ -19,7 +19,8 @@ runtime through CNCF ToolchainRunner; `FetchPage` never switches to dynamic
 rendering implicitly.
 
 `RenderPageRequest` contains a required URL plus optional wait mode, CSS
-selector, timeout, and visible-text limit. `RenderPageResult` contains the
+selector, browser User-Agent, browser identity profile, timeout, and
+visible-text limit. `RenderPageResult` contains the
 requested and final URLs, status, title, normalized visible text, same-origin
 links, sensitive rendered HTML, engine, browser, and rendered timestamp.
 
@@ -44,9 +45,15 @@ CAR implementation.
 - Static parsing uses JSoup directly.
 - Dynamic rendering is a separate operation, not a hidden fallback inside
   static scraping.
-- `RenderPage` accepts only provider-neutral wait, selector, timeout, and text
-  limit controls. Playwright, Chromium, Docker, and process details remain
+- `RenderPage` accepts only provider-neutral wait, selector, User-Agent,
+  browser identity profile, timeout, and text limit controls. Playwright,
+  Chromium, Docker, and process details remain
   implementation concerns.
+- `standard` applies the User-Agent literally and does not alter browser
+  automation disclosure. `reviewed_site_compatibility` is an explicit opt-in
+  for a reviewed source that also needs coherent Chromium client hints and
+  reduced automation disclosure. Callers do not set raw browser process flags
+  or request headers.
 - Rendered HTML is sensitive and must not be included in CallTree metadata.
 - Application-specific domain mapping remains in application CARs.
 

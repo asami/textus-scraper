@@ -43,6 +43,8 @@ The request contains:
 - required `url`;
 - optional `wait_until` (`load`, `domcontentloaded`, or `networkidle`);
 - optional `wait_for_selector`;
+- optional `user_agent` for a reviewed source profile;
+- optional `browser_profile` (`standard` or explicitly reviewed site compatibility);
 - optional `timeout_seconds`;
 - optional `max_text_chars`.
 
@@ -84,6 +86,8 @@ headers, credentials, or other sensitive payloads.
 - F (DONE): DS-06 — Verify packaged dynamic rendering through the launcher.
 - G (DONE): DS-07 — Apply the explicit dynamic route to an ArtScene driver.
 - H (DONE): DS-08 — Promote documentation and close Phase 2.
+- Post-closure (DONE): DS-09 — Add explicit reviewed browser identity
+  compatibility and verify it with a real local Playwright smoke.
 
 Next-phase guidance:
 
@@ -101,6 +105,8 @@ Next-phase guidance:
 - [x] DS-06: Run a deterministic packaged Playwright smoke.
 - [x] DS-07: Verify one explicit ArtScene dynamic source.
 - [x] DS-08: Update authoritative documentation and close Phase 2.
+- [x] DS-09: Keep literal User-Agent behavior separate from explicit reviewed
+      site compatibility and verify both browser profiles.
 
 Detailed task tracking is recorded in `phase-2-checklist.md`.
 
@@ -147,3 +153,18 @@ Release-readiness lint still reports the pre-existing ABI manifest warning for
 the CAR repositories and intentional sbt-cozy SNAPSHOT usage in Textus Scraper
 and ArtScene development. Those warnings do not change the verified Phase 2
 runtime contract and remain release preparation work.
+
+## 10. Post-Closure Maintenance
+
+DS-09 adds a provider-neutral `browser_profile` request field after operational
+testing showed that one reviewed source requires coherent Chromium client hints
+and reduced automation disclosure in addition to a literal User-Agent. The
+default `standard` profile does neither. The behavior is verified by
+`scripts/check-render-web-page-browser-profile.sh` in textus-toolchain-runner
+using a local HTTP fixture and the real Docker/Playwright runtime.
+
+ArtScene's Yamanashi driver explicitly selects
+`reviewed_site_compatibility`; ordinary static and browser-backed callers keep
+standard behavior. This maintenance does not add authenticated sessions,
+arbitrary headers, application-side Docker execution, or implicit dynamic
+fallback.

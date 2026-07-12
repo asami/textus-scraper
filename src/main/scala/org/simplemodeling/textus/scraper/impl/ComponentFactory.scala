@@ -12,7 +12,7 @@ import org.goldenport.cncf.component.{Component, ComponentCreate, ComponentId}
 import org.goldenport.cncf.spi.toolchain.runner.ToolchainRunnerSocket
 import org.goldenport.cncf.unitofwork.ExecUowM
 import org.goldenport.protocol.operation.OperationResponse
-import org.simplemodeling.textus.scraper.value.{FetchPageResult, NavigateSiteResult, RenderPageResult, ScrapedLink as ScrapedLinkValue, SourceContextPage as SourceContextPageValue, SourceNavigationFailure as SourceNavigationFailureValue}
+import org.simplemodeling.textus.scraper.value.{BrowserIdentityProfile, BrowserWaitMode, FetchPageResult, NavigateSiteResult, RenderPageResult, ScrapedLink as ScrapedLinkValue, SourceContextPage as SourceContextPageValue, SourceNavigationFailure as SourceNavigationFailureValue}
 
 final class ComponentFactory extends Component.BundleFactory {
   def primaryFactory: Component.PrimaryComponentFactory =
@@ -165,14 +165,16 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
     } match {
       case Some(runner) =>
         given org.goldenport.cncf.context.ExecutionContext = core.executionContext
-        request.getString("url") match {
+        _record_text(request, "url") match {
           case Some(url) =>
             DynamicPageRenderingLogic.render(
               runner,
               DynamicPageRenderRequest(
                 url,
-                request.getString("wait_until").filter(_.nonEmpty),
-                request.getString("wait_for_selector").filter(_.nonEmpty),
+                _record_text(request, "wait_until"),
+                _record_text(request, "wait_for_selector"),
+                _record_text(request, "user_agent"),
+                _record_text(request, "browser_profile"),
                 request.getInt("timeout_seconds"),
                 request.getInt("max_text_chars")
               )
@@ -195,6 +197,31 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
       case None =>
         Consequence.serviceUnavailable("ToolchainRunner SPI is required for RenderPage")
     }
+
+  private def _record_text(
+    record: org.goldenport.record.Record,
+    key: String
+  ): Option[String] =
+    record.getAny(key).flatMap {
+      case null => None
+      case value: BrowserWaitMode => Some(value.value)
+      case value: BrowserIdentityProfile => Some(value.value)
+      case value: org.goldenport.record.Record =>
+        value.getString("value").orElse(value.getAny("value").map(_.toString))
+      case value: String =>
+        Some(value)
+      case value => Some(value.toString)
+    }.map(_normalized_text).filter(_.nonEmpty)
+
+  private def _normalized_text(value: String): String = {
+    val text = value.stripPrefix("Record").trim
+    if (text.startsWith("value="))
+      text.stripPrefix("value=").trim
+    else if (text.startsWith("(value=") && text.endsWith(")"))
+      text.stripPrefix("(value=").stripSuffix(")").trim
+    else
+      text
+  }
   }
 
 object DefaultScrapingServiceFactory {

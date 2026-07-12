@@ -211,3 +211,30 @@ Promote the verified behavior and close Phase 2.
 - Authoritative documentation matches executable behavior.
 - Deferred authenticated browsing, screenshots, worker pooling, and reusable
   event extraction remain explicit.
+
+## DS-09: Reviewed Browser Identity Compatibility
+
+Status: DONE
+
+### Objective
+
+Keep literal User-Agent handling separate from the reviewed source
+compatibility behavior required by the Yamanashi official driver.
+
+### Detailed Tasks
+
+- [x] Add `BrowserIdentityProfile` with `standard` and
+      `reviewed_site_compatibility` values.
+- [x] Preserve standard browser automation disclosure for literal User-Agent
+      requests.
+- [x] Require explicit reviewed compatibility before Chromium client hints and
+      automation disclosure are adjusted.
+- [x] Reject reviewed compatibility without a Google Chrome User-Agent.
+- [x] Add a real Docker/Playwright smoke against a local HTTP fixture.
+- [x] Verify ArtScene selects reviewed compatibility only for Yamanashi.
+
+### Acceptance Criteria
+
+- Standard and reviewed profiles are behaviorally distinct and executable.
+- ArtScene continues to use `TextusScraperApi.RenderPage`; it does not invoke
+  Docker or Playwright directly.

@@ -161,6 +161,14 @@ Operations for reusable source scraping.
 |-------+--------+--------------|
 | value | string | 1            |
 
+## BrowserUserAgent
+
+### Attribute
+
+| name  | type   | multiplicity |
+|-------+--------+--------------|
+| value | string | 1            |
+
 ## LinkKeyword
 
 ### Attribute
@@ -228,6 +236,8 @@ Operations for reusable source scraping.
 | url               | ScrapeUrl       | 1            |
 | wait_until        | BrowserWaitMode | ?            |
 | wait_for_selector | CssSelector     | ?            |
+| user_agent        | BrowserUserAgent | ?           |
+| browser_profile   | BrowserIdentityProfile | ?     |
 | timeout_seconds   | int             | ?            |
 | max_text_chars    | int             | ?            |
 
@@ -368,3 +378,12 @@ package = org.simplemodeling.textus.scraper.value
 | load             | Load             |
 | domcontentloaded | DOM content load |
 | networkidle      | Network idle     |
+
+## BrowserIdentityProfile
+
+package = org.simplemodeling.textus.scraper.value
+
+| name                        | label                       |
+| ---                         | ---                         |
+| standard                    | Standard                    |
+| reviewed_site_compatibility | Reviewed site compatibility |

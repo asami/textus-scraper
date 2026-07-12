@@ -13,6 +13,8 @@ final case class DynamicPageRenderRequest(
   url: String,
   waitUntil: Option[String],
   waitForSelector: Option[String],
+  userAgent: Option[String],
+  browserProfile: Option[String],
   timeoutSeconds: Option[Int],
   maxTextChars: Option[Int]
 )
@@ -36,7 +38,9 @@ object DynamicPageRenderingLogic {
         url = request.url,
         waitUntil = request.waitUntil,
         waitForSelector = request.waitForSelector,
-        timeoutSeconds = request.timeoutSeconds
+        timeoutSeconds = request.timeoutSeconds,
+        userAgent = request.userAgent,
+        browserProfile = request.browserProfile
       ))
       page <- HtmlPageExtractor.extract(
         rendered.finalUrl,

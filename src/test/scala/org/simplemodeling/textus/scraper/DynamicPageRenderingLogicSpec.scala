@@ -35,6 +35,8 @@ final class DynamicPageRenderingLogicSpec extends AnyWordSpec with Matchers with
         "url" -> "https://museum.example/exhibitions",
         "wait_until" -> "networkidle",
         "wait_for_selector" -> "#current",
+        "user_agent" -> "Mozilla/5.0 Chrome/138.0.0.0",
+        "browser_profile" -> "reviewed_site_compatibility",
         "timeout_seconds" -> "45",
         "max_text_chars" -> "32"
       )
@@ -43,6 +45,8 @@ final class DynamicPageRenderingLogicSpec extends AnyWordSpec with Matchers with
       runner.receivedRequest.map(_.waitUntil) shouldBe Some(Some("networkidle"))
       runner.receivedRequest.map(_.waitForSelector) shouldBe Some(Some("#current"))
       runner.receivedRequest.map(_.timeoutSeconds) shouldBe Some(Some(45))
+      runner.receivedRequest.map(_.userAgent) shouldBe Some(Some("Mozilla/5.0 Chrome/138.0.0.0"))
+      runner.receivedRequest.map(_.browserProfile) shouldBe Some(Some("reviewed_site_compatibility"))
 
       And("the rendered HTML is normalized into the public scraper result")
       val record = result.toOption.collect {
@@ -83,7 +87,7 @@ final class DynamicPageRenderingLogicSpec extends AnyWordSpec with Matchers with
     "preserve provider failure and reject invalid text limits" in {
       Given("one failing browser provider and one request with an invalid text limit")
       val failedrunner = RecordingToolchainRunner(Consequence.serviceUnavailable("planned browser failure"))
-      val validrequest = impl.DynamicPageRenderRequest("https://museum.example/", None, None, None, None)
+      val validrequest = impl.DynamicPageRenderRequest("https://museum.example/", None, None, None, None, None, None)
       val invalidrequest = validrequest.copy(maxTextChars = Some(100001))
       given ExecutionContext = ExecutionContext.create()
 
@@ -102,7 +106,7 @@ final class DynamicPageRenderingLogicSpec extends AnyWordSpec with Matchers with
       Given("a browser provider returning an empty rendered body")
       val emptyresponse = _rendered_response().copy(html = "<html><body><script>window.app = true</script></body></html>")
       val runner = RecordingToolchainRunner(Consequence.success(emptyresponse))
-      val request = impl.DynamicPageRenderRequest("https://museum.example/", None, None, None, None)
+      val request = impl.DynamicPageRenderRequest("https://museum.example/", None, None, None, None, None, None)
       given ExecutionContext = ExecutionContext.create()
 
       When("the rendered document is normalized")
