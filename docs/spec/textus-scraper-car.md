@@ -2,7 +2,10 @@
 
 ## Purpose
 
-Textus Scraper provides reusable scraping primitives for Textus/CNCF CARs. It centralizes static HTML fetching, visible text extraction, same-site source navigation, and future dynamic browser scraping so application CARs do not duplicate low-level scraping behavior.
+Textus Scraper provides reusable scraping primitives for Textus/CNCF CARs. It
+centralizes static HTML fetching, dynamic browser rendering, DOM extraction,
+visible text extraction, same-site source navigation, and rule-based record
+extraction so application CARs do not duplicate low-level scraping behavior.
 
 ## Scope
 
@@ -30,7 +33,7 @@ links, sensitive rendered HTML, engine, browser, and rendered timestamp.
 - `FetchPage`: command boundary for fetching one page.
 - `RenderPage`: command boundary for explicitly rendering one page with a
   browser runtime.
-- `ExtractEvents`: query boundary for future reusable event extraction.
+- `ExtractEvents`: current event-oriented extraction boundary.
 
 The public consumer surface is the Cozy-generated
 `org.simplemodeling.textus.scraper.api.TextusScraperApi`. Its `FetchPage`,
@@ -38,6 +41,46 @@ The public consumer surface is the Cozy-generated
 canonical CNCF component operation path. Consumers must not import
 `org.simplemodeling.textus.scraper.impl`; that package remains internal to the
 CAR implementation.
+
+## Phase 5.5 Target Extraction Contract
+
+The ArtScene migration adds one extraction stack without introducing a second
+event-specific parser:
+
+```text
+SelectDomElements
+  -> bounded low-level DOM selection and projection
+
+ExtractRecords
+  -> generic rule, normalization, filtering, merge, deduplication,
+     provenance, and diagnostic engine
+
+ExtractEvents
+  -> typed event facade over ExtractRecords
+```
+
+`SelectDomElements` is intended for driver development, unusual page shapes,
+and temporary high-level capability gaps. It returns generated envelopes whose
+element payloads are CNCF `Record` values; JSoup `Document` and `Element` never
+cross the component boundary.
+
+`ExtractRecords` is the normal high-level production operation. It accepts
+inline or named extraction rules and returns generic `Record` values plus
+field-level provenance and structured diagnostics. Its rule vocabulary covers
+selector fallback, field-source precedence, text/URL/attribute projection,
+normalization pipelines, record filters, linked-detail merge, and generic
+deduplication.
+
+`ExtractEvents` resolves or constructs an event extraction rule, invokes the
+same `ExtractRecords` engine, validates the fixed event fields, and converts
+accepted records into `ScrapedEvent`. Existing selector-oriented requests are
+compatibility input translated into an inline rule. `ExtractEvents` must not
+keep an independent parser or normalization path.
+
+The CML types and executable contract specs for `SelectDomElements` and
+`ExtractRecords` are delivered in the implementation stage. Until those types
+exist, this section is the target contract and does not claim that the current
+CAR already exposes the operations.
 
 ## Design Rules
 
@@ -56,6 +99,9 @@ CAR implementation.
   or request headers.
 - Rendered HTML is sensitive and must not be included in CallTree metadata.
 - Application-specific domain mapping remains in application CARs.
+- Consumers use high-level extraction first. Repeated low-level workarounds are
+  promoted into reusable rule projections, transforms, filters, or merge
+  policies instead of being copied into application CARs.
 
 ## Runtime Assembly
 
