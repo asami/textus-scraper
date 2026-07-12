@@ -1,0 +1,22 @@
+schemaVersion: 1
+kind: car
+artifactId: textus-scraper
+recommended: 0.1.0
+latestStable: 0.1.0
+status: active
+aliases: []
+versions:
+  - version: 0.1.0
+    channel: stable
+    status: active
+    component: textus-scraper
+    publishedAt: 2026-07-12T22:45:56.349482+09:00
+    file: repository/car/textus-scraper/0.1.0/textus-scraper-0.1.0.car
+    runtime:
+      cncf:
+        minimum: 0.5.0
+        excluded: []
+        tested:
+          - 0.5.0
+    checksum:
+      sha256: c27919424dd2d45e70995ae7f41539fb3fef28da48445dc5b1079e91e79924a4

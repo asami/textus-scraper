@@ -8,7 +8,7 @@ project:
     name: "textus-scraper"
     className: "Scraper"
     displayName: "Textus Scraper"
-    version: "0.1.0-SNAPSHOT"
+    version: "0.1.0"
 
 publication:
   source_manifest:
@@ -22,10 +22,10 @@ packaging:
         - "org.jsoup:jsoup:1.17.2"
     runtime:
       cncf:
-        minimum: "0.5.0-SNAPSHOT"
+        minimum: "0.5.0"
         excluded: []
         tested:
-          - "0.5.0-SNAPSHOT"
+          - "0.5.0"
 
 warehouse:
   repository_artifacts:
