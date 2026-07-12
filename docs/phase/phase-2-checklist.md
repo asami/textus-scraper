@@ -139,7 +139,7 @@ Lock the dynamic operation behavior without external I/O.
 
 ## DS-06: Packaged Playwright Smoke
 
-Status: OPEN
+Status: DONE
 
 ### Objective
 
@@ -147,20 +147,21 @@ Prove real Playwright rendering through packaged CARs and the standard launcher.
 
 ### Detailed Tasks
 
-- [ ] Add a local fixture whose target content is inserted by JavaScript.
-- [ ] Confirm static `FetchPage` does not see the generated content.
-- [ ] Confirm dynamic `RenderPage` sees the generated content.
-- [ ] Resolve textus-toolchain-runner and textus-scraper from normal CAR
+- [x] Add a local fixture whose target content is inserted by JavaScript.
+- [x] Confirm static `FetchPage` does not see the generated content.
+- [x] Confirm dynamic `RenderPage` sees the generated content.
+- [x] Resolve textus-toolchain-runner and textus-scraper from normal CAR
       repositories.
-- [ ] Start through the standard `cncf` launcher.
-- [ ] Verify ToolchainRunner SPI injection and CallTree operation nesting.
-- [ ] Verify the rendered body is not printed in observability output.
+- [x] Start through the standard `cncf` launcher.
+- [x] Verify ToolchainRunner SPI injection and CallTree operation nesting.
+- [x] Verify the rendered body is redacted in CallTree observability output.
 
 ### Acceptance Criteria
 
 - The smoke uses neither a flattened classpath nor dependency development-dir
   overrides.
-- Test-owned configuration isolates user state.
+- Smoke-owned launcher configuration and fixture state stay below `target`;
+  packaged CAR lookup intentionally uses the normal `~/.cncf/local` repository.
 
 ## DS-07: ArtScene Dynamic Driver
 

@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Phase 2 Dynamic Fixture</title>
+  </head>
+  <body>
+    <div id="application">Loading...</div>
+    <script>
+      window.setTimeout(() => {
+        document.getElementById("application").innerHTML = [
+          '<main id="dynamic-content">Phase 2 Playwright rendered exhibition</main>',
+          '<a href="/schedule.html">Dynamic schedule</a>'
+        ].join("");
+      }, 50);
+    </script>
+  </body>
+</html>
