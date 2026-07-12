@@ -165,20 +165,20 @@ Prove real Playwright rendering through packaged CARs and the standard launcher.
 
 ## DS-07: ArtScene Dynamic Driver
 
-Status: OPEN
+Status: DONE
 
 ### Objective
 
-Use one JavaScript-dependent museum source to verify explicit application use.
+Use one browser-dependent museum source to verify explicit application use.
 
 ### Detailed Tasks
 
-- [ ] Select and record one source that static scraping cannot read reliably.
-- [ ] Add an explicit ArtScene dynamic fetch method or official dynamic driver.
-- [ ] Call `TextusScraperApi.RenderPage` through the generated socket.
-- [ ] Keep ArtScene domain parsing and status preservation in ArtScene.
-- [ ] Verify static facilities do not invoke Playwright.
-- [ ] Record facilities that still need dynamic scraping without prematurely
+- [x] Select and record one source that static scraping cannot read reliably.
+- [x] Add an explicit ArtScene dynamic official driver.
+- [x] Call `TextusScraperApi.RenderPage` through the generated socket.
+- [x] Keep ArtScene domain parsing and status preservation in ArtScene.
+- [x] Verify static facilities do not invoke Playwright.
+- [x] Record facilities that still need dynamic scraping without prematurely
       claiming official-driver support.
 
 ### Acceptance Criteria

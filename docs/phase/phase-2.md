@@ -21,8 +21,8 @@ process directly.
 - Normalize rendered HTML through the existing Textus Scraper JSoup path.
 - Preserve sensitive HTML handling and CNCF CallTree observability.
 - Verify JavaScript-generated DOM through a packaged standard-launcher smoke.
-- Use ArtScene as the first application driver for an explicitly dynamic
-  facility source.
+- Use ArtScene as the first application driver for an explicitly
+  browser-dependent facility source.
 
 Scope boundaries:
 
@@ -82,13 +82,13 @@ headers, credentials, or other sensitive payloads.
 - D (DONE): DS-04 — Add and implement Textus Scraper `RenderPage`.
 - E (DONE): DS-05 — Add executable specifications without external I/O.
 - F (DONE): DS-06 — Verify packaged dynamic rendering through the launcher.
-- G (NEXT): DS-07 — Apply the explicit dynamic route to an ArtScene driver.
-- H (OPEN): DS-08 — Promote documentation and close Phase 2.
+- G (DONE): DS-07 — Apply the explicit dynamic route to an ArtScene driver.
+- H (NEXT): DS-08 — Promote documentation and close Phase 2.
 
 Resume hint:
 
-- Start DS-07 by selecting a recorded JavaScript-dependent ArtScene source and
-  routing only its explicit dynamic fetch method through `RenderPage`.
+- Start DS-08 by promoting the verified dynamic driver contract into the
+  authoritative manuals and running closure validation across all four repos.
 
 ## 6. Development Items
 
@@ -98,7 +98,7 @@ Resume hint:
 - [x] DS-04: Implement `TextusScraperApi.RenderPage`.
 - [x] DS-05: Add focused executable specifications.
 - [x] DS-06: Run a deterministic packaged Playwright smoke.
-- [ ] DS-07: Verify one explicit ArtScene dynamic source.
+- [x] DS-07: Verify one explicit ArtScene dynamic source.
 - [ ] DS-08: Update authoritative documentation and close Phase 2.
 
 Detailed task tracking is recorded in `phase-2-checklist.md`.
