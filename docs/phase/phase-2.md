@@ -77,8 +77,8 @@ headers, credentials, or other sensitive payloads.
 ## 5. Active Work Stack
 
 - A (DONE): DS-01 — Freeze the dynamic rendering contract and open Phase 2.
-- B (NEXT): DS-02 — Add provider-neutral browser rendering to ToolchainRunner.
-- C (OPEN): DS-03 — Implement the Playwright/Chromium toolchain driver.
+- B (DONE): DS-02 — Add provider-neutral browser rendering to ToolchainRunner.
+- C (NEXT): DS-03 — Implement the Playwright/Chromium toolchain driver.
 - D (OPEN): DS-04 — Add and implement Textus Scraper `RenderPage`.
 - E (OPEN): DS-05 — Add executable specifications without external I/O.
 - F (OPEN): DS-06 — Verify packaged dynamic rendering through the launcher.
@@ -87,13 +87,13 @@ headers, credentials, or other sensitive payloads.
 
 Resume hint:
 
-- Start DS-02 by adding the provider-neutral request/response model and traced
-  `renderWebPage` operation to the CNCF ToolchainRunner SPI.
+- Start DS-03 by implementing `renderWebPage` in textus-toolchain-runner and
+  adding the deterministic Playwright wrapper command.
 
 ## 6. Development Items
 
 - [x] DS-01: Freeze the Phase 2 operation and security contract.
-- [ ] DS-02: Extend the CNCF ToolchainRunner SPI.
+- [x] DS-02: Extend the CNCF ToolchainRunner SPI.
 - [ ] DS-03: Add the Playwright driver to textus-toolchain-runner.
 - [ ] DS-04: Implement `TextusScraperApi.RenderPage`.
 - [ ] DS-05: Add focused executable specifications.

@@ -41,7 +41,7 @@ adding Playwright implementation code.
 
 ## DS-02: ToolchainRunner Browser Rendering SPI
 
-Status: OPEN
+Status: DONE
 
 ### Objective
 
@@ -49,12 +49,12 @@ Expose provider-neutral browser rendering through CNCF's existing toolchain SPI.
 
 ### Detailed Tasks
 
-- [ ] Add `renderWebPage` to `ToolchainRunner`.
-- [ ] Add `RenderWebPageRequest` and `RenderedWebPageResponse`.
-- [ ] Preserve the implicit CNCF `ExecutionContext` contract.
-- [ ] Add SPI tracing metadata without page body, cookies, headers, or secrets.
-- [ ] Add focused CNCF executable specs for tracing and provider delegation.
-- [ ] Keep existing PDF conversion operations source- and behavior-compatible.
+- [x] Add `renderWebPage` to `ToolchainRunner`.
+- [x] Add `RenderWebPageRequest` and `RenderedWebPageResponse`.
+- [x] Preserve the implicit CNCF `ExecutionContext` contract.
+- [x] Add SPI tracing metadata without page body, cookies, headers, or secrets.
+- [x] Add focused CNCF executable specs for tracing and provider delegation.
+- [x] Keep existing PDF conversion operations source- and behavior-compatible.
 
 ### Acceptance Criteria
 
