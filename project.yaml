@@ -22,10 +22,10 @@ packaging:
         - "org.jsoup:jsoup:1.17.2"
     runtime:
       cncf:
-        minimum: "0.5.0"
+        minimum: "0.5.1-SNAPSHOT"
         excluded: []
         tested:
-          - "0.5.0"
+          - "0.5.1-SNAPSHOT"
 
 warehouse:
   repository_artifacts:

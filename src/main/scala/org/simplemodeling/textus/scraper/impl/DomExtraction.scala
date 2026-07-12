@@ -9,6 +9,8 @@ import java.net.URI
 import scala.jdk.CollectionConverters.*
 import cats.syntax.all.*
 import org.goldenport.Consequence
+import org.goldenport.cncf.context.ExecutionContext
+import org.goldenport.cncf.i18n.{TextNormalizationRequest, TextNormalizer}
 import org.goldenport.record.Record
 import org.jsoup.Jsoup
 import org.jsoup.nodes.{Document, Element}
@@ -59,7 +61,7 @@ private[scraper] object DomExtraction {
 
   def extractRecords(
       request: ExtractRecordsRequest
-  ): Consequence[ExtractRecordsResult] =
+  )(using ExecutionContext): Consequence[ExtractRecordsResult] =
     _resolve_inline_rule(request).flatMap { rule =>
       _validate_baseline_request(request, rule).flatMap { _ =>
         _document(request.body, request.base_url).flatMap { document =>
@@ -237,7 +239,7 @@ private[scraper] object DomExtraction {
       element: Element,
       baseurl: Option[String],
       fields: Vector[ExtractionFieldRule]
-  ): Consequence[ExtractedRecord] = {
+  )(using ExecutionContext): Consequence[ExtractedRecord] = {
     val initial =
       (Vector.empty[(String, Any)], Vector.empty[ScrapeDiagnostic], false)
     fields
@@ -285,7 +287,7 @@ private[scraper] object DomExtraction {
       baseurl: Option[String],
       current: Record,
       sources: Vector[FieldSourceRule]
-  ): Consequence[Option[Any]] =
+  )(using ExecutionContext): Consequence[Option[Any]] =
     sources.foldLeft(Consequence.success(Option.empty[Any])) {
       (result, source) =>
         result.flatMap {
@@ -370,8 +372,8 @@ private[scraper] object DomExtraction {
       baseurl: Option[String],
       current: Record,
       source: FieldSourceRule
-  ): Consequence[Option[Any]] =
-    source.source match {
+  )(using ExecutionContext): Consequence[Option[Any]] = {
+    val result: Consequence[Option[Any]] = source.source match {
       case FieldSourceKind.page_title =>
         Consequence.success(_bounded_values(Vector(document.title()), Some(1), None))
       case FieldSourceKind.constant_value =>
@@ -408,6 +410,32 @@ private[scraper] object DomExtraction {
           }
           _bounded_values(values, Some(1), None)
         }
+    }
+    if (_is_display_text_source(source.source))
+      result.flatMap(_.traverse(_normalize_display_text))
+    else
+      result
+  }
+
+  private def _is_display_text_source(source: FieldSourceKind): Boolean =
+    source match {
+      case FieldSourceKind.text | FieldSourceKind.own_text |
+          FieldSourceKind.page_title | FieldSourceKind.constant_value => true
+      case _ => false
+    }
+
+  private def _normalize_display_text(
+      value: Any
+  )(using ExecutionContext): Consequence[Any] =
+    value match {
+      case text: String =>
+        TextNormalizer
+          .normalize(TextNormalizationRequest(text))
+          .map(_.text)
+      case values: Vector[?] =>
+        values.traverse(_normalize_display_text)
+      case other =>
+        Consequence.success(other)
     }
 
   private def _targets(

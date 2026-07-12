@@ -90,7 +90,7 @@ final class DomExtractionOperationSpec
       val result = _execute(
         component,
         "ExtractRecords",
-        Property("body", "<article><h2>Rule Exhibition</h2></article>", None),
+        Property("body", "<article><h2>Cafe\u0301   Exhibition</h2></article>", None),
         Property("inline_rule", rule.toRecord(), None)
       )
 
@@ -98,7 +98,7 @@ final class DomExtractionOperationSpec
       val response = _response_record(result)
       val records = _record_vector(response, "records")
       records should have size 1
-      records.head.getString("title") shouldBe Some("Rule Exhibition")
+      records.head.getString("title") shouldBe Some("Café Exhibition")
       response.getString("effective_rule_name") shouldBe Some("operation-rule")
     }
 

@@ -1,7 +1,7 @@
 import org.goldenport.cozy.CozyPlugin.autoImport._
 import sbt.Keys.*
 
-val cncfVersion = "0.5.0"
+val cncfVersion = "0.5.1-SNAPSHOT"
 
 lazy val root = project
   .in(file("."))

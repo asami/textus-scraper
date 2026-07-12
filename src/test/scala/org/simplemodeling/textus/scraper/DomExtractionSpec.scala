@@ -5,7 +5,9 @@
  */
 package org.simplemodeling.textus.scraper
 
+import java.util.Locale
 import org.goldenport.Consequence
+import org.goldenport.cncf.context.ExecutionContext
 import org.scalatest.GivenWhenThen
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -16,6 +18,11 @@ final class DomExtractionSpec
     extends AnyWordSpec
     with Matchers
     with GivenWhenThen {
+  private given ExecutionContext = {
+    val base = ExecutionContext.create().asInstanceOf[ExecutionContext.Instance]
+    base.copy(core = base.core.copy(locale = Locale.JAPAN))
+  }
+
   "Textus Scraper DOM extraction" should {
     "project representative exhibition cards into CNCF records" in {
       Given(
@@ -283,6 +290,51 @@ final class DomExtractionSpec
       result.effective_rule_name shouldBe Some("artscene-basic-exhibition")
       result.effective_rule_version shouldBe Some("1")
       result.diagnostics shouldBe empty
+    }
+
+    "apply CNCF display-safe normalization before scraper-specific rules" in {
+      Given("Japanese exhibition text containing width and spacing variants")
+      val rule = ExtractionRule(
+        None,
+        None,
+        Vector("article"),
+        RecordSelectorPolicy.first_non_empty,
+        Vector(
+          ExtractionFieldRule(
+            "title",
+            Some(true),
+            Vector(
+              FieldSourceRule(
+                FieldSourceKind.text,
+                Some("h2"),
+                None,
+                None,
+                None,
+                Vector.empty
+              )
+            ),
+            Vector.empty
+          )
+        ),
+        Vector.empty,
+        Vector.empty
+      )
+      val request = ExtractRecordsRequest(
+        "<article><h2>  ＡＲＴ１２３　ﾊﾝｶｸ  </h2></article>",
+        None,
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords evaluates its first normalization layer")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("the CNCF profile supplies canonical Japanese display text")
+      result.records.head.getString("title") shouldBe Some("ART123 ハンカク")
     }
 
     "reject ambiguous rule sources before parsing HTML" in {

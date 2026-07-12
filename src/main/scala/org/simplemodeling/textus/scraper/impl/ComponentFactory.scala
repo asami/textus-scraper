@@ -134,7 +134,7 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
     override val action: ExtractRecordsRequest
   ) extends ExtractRecordsActionCall {
     protected def build_Program: ExecUowM[OperationResponse] =
-      exec_from(_extract_records(action.record)).map(x => OperationResponse(x.toRecord()))
+      exec_from(_extract_records(core, action.record)).map(x => OperationResponse(x.toRecord()))
   }
 
   private def _fetch_page(
@@ -191,10 +191,13 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
       .flatMap(DomExtraction.selectDomElements)
 
   private def _extract_records(
+    core: org.goldenport.cncf.action.ActionCall.Core,
     request: org.goldenport.record.Record
-  ): Consequence[ExtractRecordsResult] =
+  ): Consequence[ExtractRecordsResult] = {
+    given org.goldenport.cncf.context.ExecutionContext = core.executionContext
     org.simplemodeling.textus.scraper.value.ExtractRecordsRequest.createC(request)
       .flatMap(DomExtraction.extractRecords)
+  }
 
   private def _render_page(
     core: org.goldenport.cncf.action.ActionCall.Core,
