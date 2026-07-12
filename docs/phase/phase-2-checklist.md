@@ -64,7 +64,7 @@ Expose provider-neutral browser rendering through CNCF's existing toolchain SPI.
 
 ## DS-03: Playwright Toolchain Driver
 
-Status: OPEN
+Status: DONE
 
 ### Objective
 
@@ -72,14 +72,14 @@ Implement deterministic Chromium page rendering in textus-toolchain-runner.
 
 ### Detailed Tasks
 
-- [ ] Add a Playwright page-render command to the toolchain image wrapper.
-- [ ] Support URL, wait mode, selector wait, and timeout.
-- [ ] Return one deterministic structured response.
-- [ ] Capture requested/final URL, status, title, HTML, and timestamp.
-- [ ] Close page, context, and browser on success and failure.
-- [ ] Route Docker/process execution through CNCF internal DSL facilities.
-- [ ] Reject unsupported options and malformed tool output deterministically.
-- [ ] Add fake-process executable specs and image-content checks.
+- [x] Add a Playwright page-render command to the toolchain image wrapper.
+- [x] Support URL, wait mode, selector wait, and timeout.
+- [x] Return one deterministic structured response.
+- [x] Capture requested/final URL, status, title, HTML, and timestamp.
+- [x] Close page, context, and browser on success and failure.
+- [x] Route Docker/process execution through CNCF internal DSL facilities.
+- [x] Reject unsupported options and malformed tool output deterministically.
+- [x] Add fake-process executable specs and image-content checks.
 
 ### Acceptance Criteria
 
