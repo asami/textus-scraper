@@ -115,7 +115,7 @@ Bind the generated operation to ToolchainRunner and normalize its rendered HTML.
 
 ## DS-05: Executable Specifications
 
-Status: OPEN
+Status: DONE
 
 ### Objective
 
@@ -123,14 +123,14 @@ Lock the dynamic operation behavior without external I/O.
 
 ### Detailed Tasks
 
-- [ ] Verify request properties reach a fake ToolchainRunner provider.
-- [ ] Verify JavaScript-rendered fixture HTML is normalized into result fields.
-- [ ] Verify same-origin links and text limits.
-- [ ] Verify rendered HTML confidentiality metadata.
-- [ ] Verify missing SPI, timeout, browser failure, malformed output, empty DOM,
+- [x] Verify request properties reach a fake ToolchainRunner provider.
+- [x] Verify JavaScript-rendered fixture HTML is normalized into result fields.
+- [x] Verify same-origin links and text limits.
+- [x] Verify rendered HTML confidentiality metadata.
+- [x] Verify missing SPI, timeout, browser failure, malformed output, empty DOM,
       and invalid request failures.
-- [ ] Verify CallTree metadata contains no rendered body or secret values.
-- [ ] Re-run all static scraper executable specs.
+- [x] Verify CallTree metadata contains no rendered body or secret values.
+- [x] Re-run all static scraper executable specs.
 
 ### Acceptance Criteria
 

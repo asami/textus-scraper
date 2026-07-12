@@ -1,0 +1,176 @@
+/*
+ * @since   Jul. 12, 2026
+ * @version Jul. 12, 2026
+ * @author  ASAMI, Tomoharu
+ */
+package org.simplemodeling.textus.scraper
+
+import org.goldenport.Consequence
+import org.goldenport.cncf.action.Action
+import org.goldenport.cncf.component.{ComponentCreate, ComponentOrigin}
+import org.goldenport.cncf.context.ExecutionContext
+import org.goldenport.cncf.operation.OperationConfidentiality
+import org.goldenport.cncf.spi.toolchain.runner.*
+import org.goldenport.cncf.subsystem.Subsystem
+import org.goldenport.configuration.{Configuration, ConfigurationTrace, ResolvedConfiguration}
+import org.goldenport.protocol.{Property, Request}
+import org.goldenport.protocol.operation.OperationResponse
+import org.scalatest.GivenWhenThen
+import org.scalatest.matchers.should.Matchers
+import org.scalatest.wordspec.AnyWordSpec
+import org.simplemodeling.textus.scraper.impl
+
+final class DynamicPageRenderingLogicSpec extends AnyWordSpec with Matchers with GivenWhenThen {
+  "TextusScraper RenderPage" should {
+    "delegate browser controls and normalize rendered HTML through the component operation" in {
+      Given("a Scraper component with a deterministic ToolchainRunner provider")
+      val component = _component_under_test()
+      val runner = RecordingToolchainRunner(Consequence.success(_rendered_response()))
+      component.withToolchainRunner(runner)
+      given ExecutionContext = component.logic.executionContext()
+
+      When("RenderPage is executed with explicit browser controls")
+      val result = _execute(
+        component,
+        "url" -> "https://museum.example/exhibitions",
+        "wait_until" -> "networkidle",
+        "wait_for_selector" -> "#current",
+        "timeout_seconds" -> "45",
+        "max_text_chars" -> "32"
+      )
+
+      Then("the browser request reaches ToolchainRunner structurally")
+      runner.receivedRequest.map(_.waitUntil) shouldBe Some(Some("networkidle"))
+      runner.receivedRequest.map(_.waitForSelector) shouldBe Some(Some("#current"))
+      runner.receivedRequest.map(_.timeoutSeconds) shouldBe Some(Some(45))
+
+      And("the rendered HTML is normalized into the public scraper result")
+      val record = result.toOption.collect {
+        case OperationResponse.RecordResponse(value) => value
+      }.getOrElse(fail("RenderPage record response missing"))
+      record.getString("final_url") shouldBe Some("https://museum.example/current")
+      record.getString("title") shouldBe Some("Dynamic Museum")
+      record.getString("text").get.length should be <= 32
+      record.getString("body").get should include("Current exhibition")
+      record.getString("engine") shouldBe Some("playwright")
+      record.getString("browser") shouldBe Some("chromium")
+    }
+
+    "publish rendered HTML as sensitive operation output" in {
+      Given("the generated Scraper operation metadata")
+      val component = _component_under_test()
+
+      When("RenderPage response confidentiality is inspected")
+      val confidentiality = OperationConfidentiality.response(component, "RenderPage")
+
+      Then("the rendered body is classified as sensitive")
+      confidentiality.get("body").map(_.label) shouldBe Some("sensitive")
+    }
+
+    "fail deterministically when the optional ToolchainRunner SPI is absent" in {
+      Given("a static-only Scraper component without a ToolchainRunner provider")
+      val component = _component_under_test()
+      given ExecutionContext = component.logic.executionContext()
+
+      When("RenderPage is requested")
+      val result = _execute(component, "url" -> "https://museum.example/")
+
+      Then("only the dynamic operation fails with a structured unavailable result")
+      result shouldBe a[Consequence.Failure[_]]
+      result.asInstanceOf[Consequence.Failure[_]].conclusion.status.webCode.code shouldBe 503
+    }
+
+    "preserve provider failure and reject invalid text limits" in {
+      Given("one failing browser provider and one request with an invalid text limit")
+      val failedrunner = RecordingToolchainRunner(Consequence.serviceUnavailable("planned browser failure"))
+      val validrequest = impl.DynamicPageRenderRequest("https://museum.example/", None, None, None, None)
+      val invalidrequest = validrequest.copy(maxTextChars = Some(100001))
+      given ExecutionContext = ExecutionContext.create()
+
+      When("dynamic rendering evaluates both requests")
+      val providerfailure = impl.DynamicPageRenderingLogic.render(failedrunner, validrequest)
+      val validationfailure = impl.DynamicPageRenderingLogic.render(failedrunner, invalidrequest)
+
+      Then("both failures remain structured and invalid input is rejected before a second provider call")
+      providerfailure shouldBe a[Consequence.Failure[_]]
+      providerfailure.asInstanceOf[Consequence.Failure[_]].conclusion.display should include("planned browser failure")
+      validationfailure shouldBe a[Consequence.Failure[_]]
+      failedrunner.callCount shouldBe 1
+    }
+
+    "reject a rendered document without visible content" in {
+      Given("a browser provider returning an empty rendered body")
+      val emptyresponse = _rendered_response().copy(html = "<html><body><script>window.app = true</script></body></html>")
+      val runner = RecordingToolchainRunner(Consequence.success(emptyresponse))
+      val request = impl.DynamicPageRenderRequest("https://museum.example/", None, None, None, None)
+      given ExecutionContext = ExecutionContext.create()
+
+      When("the rendered document is normalized")
+      val result = impl.DynamicPageRenderingLogic.render(runner, request)
+
+      Then("the empty dynamic page is rejected as invalid source content")
+      result shouldBe a[Consequence.Failure[_]]
+    }
+  }
+
+  private def _component_under_test(): impl.ScraperPrimaryComponent = {
+    val bundlefactory = new impl.ComponentFactory()
+    val subsystem = new Subsystem(
+      name = "textus-scraper-dynamic-spec",
+      configuration = ResolvedConfiguration(Configuration.empty, ConfigurationTrace.empty)
+    )
+    val bundle = bundlefactory.create(ComponentCreate(subsystem, ComponentOrigin.Main))
+    subsystem.add(bundle.participants)
+    bundle.primary.asInstanceOf[impl.ScraperPrimaryComponent]
+  }
+
+  private def _execute(
+    component: impl.ScraperPrimaryComponent,
+    properties: (String, String)*
+  )(using ctx: ExecutionContext): Consequence[OperationResponse] = {
+    val request = Request.of(
+      component = ScraperComponent.name,
+      service = "Scraping",
+      operation = "RenderPage",
+      properties = properties.map { case (key, value) => Property(key, value, None) }.toList
+    )
+    component.logic.makeOperationRequest(request).flatMap {
+      case action: Action => component.logic.executeAction(action, ctx)
+      case other => Consequence.operationInvalid(s"RenderPage action expected but got $other")
+    }
+  }
+
+  private def _rendered_response(): RenderedWebPageResponse =
+    RenderedWebPageResponse(
+      requestedUrl = "https://museum.example/exhibitions",
+      finalUrl = "https://museum.example/current",
+      status = Some(200),
+      title = Some("Provider title"),
+      html = "<html><head><title>Dynamic Museum</title></head><body><main id='current'>Current exhibition from JavaScript</main><a href='/schedule'>Schedule</a></body></html>",
+      renderedAt = "2026-07-12T00:00:00Z",
+      engine = "playwright",
+      browser = "chromium"
+    )
+
+  private final case class RecordingToolchainRunner(
+    response: Consequence[RenderedWebPageResponse]
+  ) extends ToolchainRunner {
+    private var _received: Option[RenderWebPageRequest] = None
+    private var _call_count: Int = 0
+
+    def receivedRequest: Option[RenderWebPageRequest] = _received
+    def callCount: Int = _call_count
+
+    def convertSvgToPdf(req: ConvertSvgToPdfRequest)(using ExecutionContext): Consequence[ToolchainArtifactResponse] =
+      Consequence.notImplemented("unused")
+
+    def convertSvgPagesToPdf(req: ConvertSvgPagesToPdfRequest)(using ExecutionContext): Consequence[ToolchainArtifactResponse] =
+      Consequence.notImplemented("unused")
+
+    override def renderWebPage(req: RenderWebPageRequest)(using ExecutionContext): Consequence[RenderedWebPageResponse] = {
+      _received = Some(req)
+      _call_count += 1
+      response
+    }
+  }
+}

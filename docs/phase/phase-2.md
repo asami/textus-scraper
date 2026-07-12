@@ -80,16 +80,15 @@ headers, credentials, or other sensitive payloads.
 - B (DONE): DS-02 — Add provider-neutral browser rendering to ToolchainRunner.
 - C (DONE): DS-03 — Implement the Playwright/Chromium toolchain driver.
 - D (DONE): DS-04 — Add and implement Textus Scraper `RenderPage`.
-- E (NEXT): DS-05 — Add executable specifications without external I/O.
-- F (OPEN): DS-06 — Verify packaged dynamic rendering through the launcher.
+- E (DONE): DS-05 — Add executable specifications without external I/O.
+- F (NEXT): DS-06 — Verify packaged dynamic rendering through the launcher.
 - G (OPEN): DS-07 — Apply the explicit dynamic route to an ArtScene driver.
 - H (OPEN): DS-08 — Promote documentation and close Phase 2.
 
 Resume hint:
 
-- Start DS-05 by specifying ToolchainRunner delegation, rendered HTML
-  normalization, confidentiality, and structured failure behavior with fake
-  providers only.
+- Start DS-06 by packaging both provider CARs and running a standard-launcher
+  smoke against a deterministic JavaScript-generated DOM fixture.
 
 ## 6. Development Items
 
@@ -97,7 +96,7 @@ Resume hint:
 - [x] DS-02: Extend the CNCF ToolchainRunner SPI.
 - [x] DS-03: Add the Playwright driver to textus-toolchain-runner.
 - [x] DS-04: Implement `TextusScraperApi.RenderPage`.
-- [ ] DS-05: Add focused executable specifications.
+- [x] DS-05: Add focused executable specifications.
 - [ ] DS-06: Run a deterministic packaged Playwright smoke.
 - [ ] DS-07: Verify one explicit ArtScene dynamic source.
 - [ ] DS-08: Update authoritative documentation and close Phase 2.
