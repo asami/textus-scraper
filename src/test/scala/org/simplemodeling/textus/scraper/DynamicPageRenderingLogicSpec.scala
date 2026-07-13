@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 12, 2026
- * @version Jul. 12, 2026
+ * @version Jul. 13, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper
@@ -15,13 +15,15 @@ import org.goldenport.cncf.subsystem.Subsystem
 import org.goldenport.configuration.{Configuration, ConfigurationTrace, ResolvedConfiguration}
 import org.goldenport.protocol.{Property, Request}
 import org.goldenport.protocol.operation.OperationResponse
+import org.goldenport.record.Record
 import org.scalatest.GivenWhenThen
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 import org.simplemodeling.textus.scraper.impl
+import org.simplemodeling.textus.scraper.value.*
 
 final class DynamicPageRenderingLogicSpec extends AnyWordSpec with Matchers with GivenWhenThen {
-  "TextusScraper RenderPage" should {
+  "Textus Scraper static and dynamic runtime boundary" should {
     "delegate browser controls and normalize rendered HTML through the component operation" in {
       Given("a Scraper component with a deterministic ToolchainRunner provider")
       val component = _component_under_test()
@@ -32,13 +34,14 @@ final class DynamicPageRenderingLogicSpec extends AnyWordSpec with Matchers with
       When("RenderPage is executed with explicit browser controls")
       val result = _execute(
         component,
-        "url" -> "https://museum.example/exhibitions",
-        "wait_until" -> "networkidle",
-        "wait_for_selector" -> "#current",
-        "user_agent" -> "Mozilla/5.0 Chrome/138.0.0.0",
-        "browser_profile" -> "reviewed_site_compatibility",
-        "timeout_seconds" -> "45",
-        "max_text_chars" -> "32"
+        "RenderPage",
+        Property("url", "https://museum.example/exhibitions", None),
+        Property("wait_until", "networkidle", None),
+        Property("wait_for_selector", "#current", None),
+        Property("user_agent", "Mozilla/5.0 Chrome/138.0.0.0", None),
+        Property("browser_profile", "reviewed_site_compatibility", None),
+        Property("timeout_seconds", "45", None),
+        Property("max_text_chars", "32", None)
       )
 
       Then("the browser request reaches ToolchainRunner structurally")
@@ -71,17 +74,53 @@ final class DynamicPageRenderingLogicSpec extends AnyWordSpec with Matchers with
       confidentiality.get("body").map(_.label) shouldBe Some("sensitive")
     }
 
-    "fail deterministically when the optional ToolchainRunner SPI is absent" in {
+    "keep static extraction available when the optional ToolchainRunner SPI is absent" in {
       Given("a static-only Scraper component without a ToolchainRunner provider")
       val component = _component_under_test()
       given ExecutionContext = component.logic.executionContext()
+      val rule = ExtractionRule(
+        Some("static-without-browser"),
+        Some("1"),
+        Vector("article"),
+        RecordSelectorPolicy.first_non_empty,
+        Vector(
+          ExtractionFieldRule(
+            "title",
+            Some(true),
+            Vector(
+              FieldSourceRule(FieldSourceKind.text, Some("h2"), None, None, None, Vector.empty)
+            ),
+            Vector.empty
+          )
+        ),
+        Vector.empty,
+        Vector.empty
+      )
 
-      When("RenderPage is requested")
-      val result = _execute(component, "url" -> "https://museum.example/")
+      When("static extraction and dynamic rendering are requested through the same component")
+      val staticresult = _execute(
+        component,
+        "ExtractRecords",
+        Property("body", "<article><h2>Static Exhibition</h2></article>", None),
+        Property("inline_rule", rule.toRecord(), None)
+      )
+      val dynamicresult = _execute(
+        component,
+        "RenderPage",
+        Property("url", "https://museum.example/", None)
+      )
 
-      Then("only the dynamic operation fails with a structured unavailable result")
-      result shouldBe a[Consequence.Failure[_]]
-      result.asInstanceOf[Consequence.Failure[_]].conclusion.status.webCode.code shouldBe 503
+      Then("static DOM extraction succeeds without installing a browser provider")
+      val staticrecord = staticresult.toOption.collect {
+        case OperationResponse.RecordResponse(value) => value
+      }.getOrElse(fail("ExtractRecords record response missing"))
+      val records = _record_vector(staticrecord, "records")
+      records should have size 1
+      records.head.getString("title") shouldBe Some("Static Exhibition")
+
+      And("only the dynamic operation fails with a structured unavailable result")
+      dynamicresult shouldBe a[Consequence.Failure[_]]
+      dynamicresult.asInstanceOf[Consequence.Failure[_]].conclusion.status.webCode.code shouldBe 503
     }
 
     "preserve provider failure and reject invalid text limits" in {
@@ -130,19 +169,30 @@ final class DynamicPageRenderingLogicSpec extends AnyWordSpec with Matchers with
 
   private def _execute(
     component: impl.ScraperPrimaryComponent,
-    properties: (String, String)*
+    operation: String,
+    properties: Property*
   )(using ctx: ExecutionContext): Consequence[OperationResponse] = {
     val request = Request.of(
       component = ScraperComponent.name,
       service = "Scraping",
-      operation = "RenderPage",
-      properties = properties.map { case (key, value) => Property(key, value, None) }.toList
+      operation = operation,
+      properties = properties.toList
     )
     component.logic.makeOperationRequest(request).flatMap {
       case action: Action => component.logic.executeAction(action, ctx)
-      case other => Consequence.operationInvalid(s"RenderPage action expected but got $other")
+      case other => Consequence.operationInvalid(s"Scraping action expected but got $other")
     }
   }
+
+  private def _record_vector(
+    record: Record,
+    key: String
+  ): Vector[Record] =
+    record.getAny(key).toVector.flatMap {
+      case values: Seq[?] => values.collect { case value: Record => value }.toVector
+      case value: Record  => Vector(value)
+      case _              => Vector.empty
+    }
 
   private def _rendered_response(): RenderedWebPageResponse =
     RenderedWebPageResponse(
