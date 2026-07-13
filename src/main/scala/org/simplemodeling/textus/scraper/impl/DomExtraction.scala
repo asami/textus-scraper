@@ -176,6 +176,11 @@ private[scraper] object DomExtraction {
     _normalization_kind(normalizer) match {
       case "remove_stop_words" => _stop_word_values(normalizer).map(_ => ())
       case "replace_literal" => _literal_replacement(normalizer).map(_ => ())
+      case kind @ ("lowercase" | "uppercase")
+          if normalizer.parameters.isEmpty =>
+        Consequence.unit
+      case kind @ ("lowercase" | "uppercase") =>
+        Consequence.resourceInvalid(s"$kind does not accept parameters")
       case "empty_to_null" if normalizer.parameters.isEmpty => Consequence.unit
       case "empty_to_null" =>
         Consequence.resourceInvalid("empty_to_null does not accept parameters")
@@ -532,6 +537,10 @@ private[scraper] object DomExtraction {
             .normalize(TextNormalizationRequest(text.replace(from, to)))
             .map(result => Some(result.text))
         }
+      case "lowercase" =>
+        Consequence.success(Some(text.toLowerCase(java.util.Locale.ROOT)))
+      case "uppercase" =>
+        Consequence.success(Some(text.toUpperCase(java.util.Locale.ROOT)))
       case "empty_to_null" =>
         Consequence.success(Option(text).filter(_.nonEmpty))
       case other =>

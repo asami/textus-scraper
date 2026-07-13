@@ -225,6 +225,9 @@ The first stable scraper-specific normalization vocabulary is:
   canonicalizes both through the CNCF display-safe profile, replaces every
   literal `from` occurrence, and reapplies display-safe normalization; `from`
   must remain non-empty after canonicalization while `to` may be empty;
+- `lowercase` and `uppercase`: accept no parameters and apply
+  locale-independent Unicode case conversion with `Locale.ROOT`; non-cased
+  text such as Japanese titles remains unchanged;
 - `empty_to_null`: converts an empty canonical string to a missing field value.
 
 Normalizers execute in declaration order. A missing required parameter, an

@@ -431,6 +431,46 @@ final class DomExtractionSpec
       )
     }
 
+    "normalize text case in declaration order without changing Japanese text" in {
+      Given("mixed-case Latin labels alongside Japanese exhibition text")
+      val lowercaserequest = ExtractRecordsRequest(
+        "<article><h2>ART Scene 光と色</h2></article>",
+        None,
+        Some(_title_rule(Vector(NormalizationRule("lowercase", Vector.empty)))),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+      val uppercaserequest = lowercaserequest.copy(
+        inline_rule = Some(
+          _title_rule(
+            Vector(
+              NormalizationRule("lowercase", Vector.empty),
+              NormalizationRule("uppercase", Vector.empty)
+            )
+          )
+        )
+      )
+
+      When("ExtractRecords applies locale-independent case normalizers")
+      val lowercaseresult = _success(
+        DomExtraction.extractRecords(lowercaserequest)
+      )
+      val uppercaseresult = _success(
+        DomExtraction.extractRecords(uppercaserequest)
+      )
+
+      Then("Latin case changes while Japanese display text remains intact")
+      lowercaseresult.records.flatMap(_.getString("title")) shouldBe Vector(
+        "art scene 光と色"
+      )
+      uppercaseresult.records.flatMap(_.getString("title")) shouldBe Vector(
+        "ART SCENE 光と色"
+      )
+    }
+
     "reject malformed and unknown normalization rules before extracting values" in {
       Given("normalizers that are invalid even when their field selector has no value")
       val malformedrule = _title_rule(
@@ -455,6 +495,14 @@ final class DomExtractionSpec
           )
         )
       )
+      val parameterizedcaserule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "lowercase",
+            Vector(RuleParameter("locale", "tr"))
+          )
+        )
+      )
       val malformedrequest = ExtractRecordsRequest(
         "<article><p>title is absent</p></article>",
         None,
@@ -472,6 +520,9 @@ final class DomExtractionSpec
       val invalidreplacementrequest = malformedrequest.copy(
         inline_rule = Some(invalidreplacementrule)
       )
+      val parameterizedcaserequest = malformedrequest.copy(
+        inline_rule = Some(parameterizedcaserule)
+      )
 
       When("ExtractRecords validates each rule before selecting field values")
       val malformedresult = DomExtraction.extractRecords(malformedrequest)
@@ -481,6 +532,9 @@ final class DomExtractionSpec
       )
       val invalidreplacementresult = DomExtraction.extractRecords(
         invalidreplacementrequest
+      )
+      val parameterizedcaseresult = DomExtraction.extractRecords(
+        parameterizedcaserequest
       )
 
       Then("all invalid definitions fail without depending on extracted data")
@@ -500,6 +554,11 @@ final class DomExtractionSpec
         .conclusion
         .display should include("Unsupported normalization kind")
       invalidreplacementresult shouldBe a[Consequence.Failure[_]]
+      parameterizedcaseresult shouldBe a[Consequence.Failure[_]]
+      parameterizedcaseresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("lowercase does not accept parameters")
       invalidreplacementresult
         .asInstanceOf[Consequence.Failure[_]]
         .conclusion
