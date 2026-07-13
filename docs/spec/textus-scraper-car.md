@@ -239,14 +239,32 @@ The first stable scraper-specific normalization vocabulary is:
   and remove each literal only when it matches the current field edge;
   display-safe normalization runs after every removal so chained labels are
   evaluated predictably;
+- `parse_iso_date`: accepts no parameters and converts an ISO `YYYY-MM-DD` or
+  ISO date-time value into the canonical `YYYY-MM-DD` calendar date; malformed
+  source values fail without copying the source text into diagnostics;
+- `parse_date`: accepts no parameters and auto-detects ISO, year-first numeric,
+  Japanese Gregorian/era, and English month-first/day-first calendar dates;
+  localized month names use the effective extraction locale; yearless Japanese
+  and English dates resolve to their nearest non-past occurrence using the
+  effective reference date;
+- `parse_datetime`: accepts no parameters and auto-detects ISO offset/zoned or
+  local date-times, RFC 1123 values, Japanese and English local date-times, and
+  ten-digit epoch seconds or thirteen-digit epoch milliseconds; local values
+  use the effective extraction timezone and emit canonical ISO offset text;
+- `parse_date_range_start` and `parse_date_range_end`: accept no parameters,
+  parse Japanese, year-first numeric, or English date ranges, and project the
+  canonical start or end date; an omitted end year follows the start year and
+  advances across New Year when the end month/day precedes the start;
 - `empty_to_null`: converts an empty canonical string to a missing field value.
 
 Normalizers execute in declaration order. A missing required parameter, an
 unknown normalization kind, or application to a non-text value is a structured
 rule failure. If normalization removes a required field value, the record is
-rejected through the existing required-field diagnostic. Named/configured alias
-dictionaries, regex, date, and date-range normalizers remain outside this
-initial vocabulary.
+rejected through the existing required-field diagnostic. Date detection is
+deliberately conservative: impossible dates and ambiguous year-last numeric
+forms such as `07/08/2026` fail instead of selecting an unstated month/day
+ordering. Named/configured alias dictionaries and regex normalizers remain
+outside this initial vocabulary.
 
 The first stable record-filter vocabulary is `exclude_exact`,
 `exclude_prefix`, and `include_prefix`. All require a non-empty `field_name` and

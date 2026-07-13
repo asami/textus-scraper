@@ -566,6 +566,196 @@ final class DomExtractionSpec
       )
     }
 
+    "normalize ISO dates and date-times to calendar dates" in {
+      Given("an extraction rule reading ISO date values from time elements")
+      val rule = ExtractionRule(
+        None,
+        None,
+        Vector("article"),
+        RecordSelectorPolicy.first_non_empty,
+        Vector(
+          ExtractionFieldRule(
+            "period_start",
+            Some(true),
+            Vector(
+              FieldSourceRule(
+                FieldSourceKind.attribute,
+                Some("time"),
+                Some("datetime"),
+                None,
+                None,
+                Vector.empty
+              )
+            ),
+            Vector(NormalizationRule("parse_iso_date", Vector.empty))
+          )
+        ),
+        Vector.empty,
+        Vector.empty
+      )
+      val request = ExtractRecordsRequest(
+        "<article><time datetime='2026-07-13'/></article>" +
+          "<article><time datetime='2026-08-01T09:30:00+09:00'/></article>",
+        None,
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords applies parse_iso_date")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("both source forms become ISO calendar dates")
+      result.records.flatMap(_.getString("period_start")) shouldBe Vector(
+        "2026-07-13",
+        "2026-08-01"
+      )
+    }
+
+    "auto-detect exhibition dates, periods, and date-times" in {
+      Given("an exhibition record containing mixed Japanese date formats")
+      val textsource = (selector: String) =>
+        FieldSourceRule(
+          FieldSourceKind.text,
+          Some(selector),
+          None,
+          None,
+          None,
+          Vector.empty
+        )
+      val rule = ExtractionRule(
+        None,
+        None,
+        Vector("article"),
+        RecordSelectorPolicy.first_non_empty,
+        Vector(
+          ExtractionFieldRule(
+            "announced_on",
+            Some(true),
+            Vector(textsource(".announced")),
+            Vector(NormalizationRule("parse_date", Vector.empty))
+          ),
+          ExtractionFieldRule(
+            "period_start",
+            Some(true),
+            Vector(textsource(".period")),
+            Vector(NormalizationRule("parse_date_range_start", Vector.empty))
+          ),
+          ExtractionFieldRule(
+            "period_end",
+            Some(true),
+            Vector(textsource(".period")),
+            Vector(NormalizationRule("parse_date_range_end", Vector.empty))
+          ),
+          ExtractionFieldRule(
+            "opens_at",
+            Some(true),
+            Vector(textsource(".opens")),
+            Vector(NormalizationRule("parse_datetime", Vector.empty))
+          )
+        ),
+        Vector.empty,
+        Vector.empty
+      )
+      val request = ExtractRecordsRequest(
+        """
+          |<article>
+          |  <p class="announced">令和8年7月13日</p>
+          |  <p class="period">2026年12月20日 - 1月15日</p>
+          |  <p class="opens">2026年7月13日 午後3時30分</p>
+          |</article>
+          |""".stripMargin,
+        None,
+        Some(rule),
+        None,
+        None,
+        Some(
+          Record.data(
+            "locale" -> "ja-JP",
+            "timezone" -> "Asia/Tokyo",
+            "reference_date" -> "2026-07-13"
+          )
+        ),
+        None,
+        None
+      )
+
+      When("ExtractRecords applies the flexible date-time normalizers")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("the boundary record contains canonical ISO values")
+      result.records should have size 1
+      val record = result.records.head
+      record.getString("announced_on") shouldBe Some("2026-07-13")
+      record.getString("period_start") shouldBe Some("2026-12-20")
+      record.getString("period_end") shouldBe Some("2027-01-15")
+      record.getString("opens_at") shouldBe Some("2026-07-13T15:30:00+09:00")
+    }
+
+    "reject malformed date values and parameterized date rules" in {
+      Given("invalid source data and date normalizers with parameters")
+      val valuerule = _title_rule(
+        Vector(NormalizationRule("parse_iso_date", Vector.empty))
+      )
+      val parameterrule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "parse_iso_date",
+            Vector(RuleParameter("format", "yyyy-MM-dd"))
+          )
+        )
+      )
+      val flexibleparameterrule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "parse_date",
+            Vector(RuleParameter("format", "yyyy-MM-dd"))
+          )
+        )
+      )
+      val request = ExtractRecordsRequest(
+        "<article><h2>2026-07-13garbage</h2></article>",
+        None,
+        Some(valuerule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords evaluates both invalid inputs")
+      val valueresult = DomExtraction.extractRecords(request)
+      val parameterresult = DomExtraction.extractRecords(
+        request.copy(inline_rule = Some(parameterrule))
+      )
+      val flexibleparameterresult = DomExtraction.extractRecords(
+        request.copy(inline_rule = Some(flexibleparameterrule))
+      )
+
+      Then("both failures remain structured without exposing the source value")
+      valueresult shouldBe a[Consequence.Failure[_]]
+      parameterresult shouldBe a[Consequence.Failure[_]]
+      flexibleparameterresult shouldBe a[Consequence.Failure[_]]
+      val valuemessage = valueresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display
+      valuemessage should include("parse_iso_date requires an ISO date or date-time")
+      valuemessage should not include "2026-07-13garbage"
+      parameterresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("parse_iso_date does not accept parameters")
+      flexibleparameterresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("parse_date does not accept parameters")
+    }
+
     "reject malformed and unknown normalization rules before extracting values" in {
       Given("normalizers that are invalid even when their field selector has no value")
       val malformedrule = _title_rule(

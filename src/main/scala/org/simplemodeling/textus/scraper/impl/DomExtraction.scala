@@ -205,11 +205,7 @@ private[scraper] object DomExtraction {
     }
 
   private def _context_reference_date(value: String): Consequence[LocalDate] = {
-    val text = value.trim
-    val parsed = Try(LocalDate.parse(text)).orElse(
-      Try(LocalDate.from(DateTimeFormatter.ISO_DATE_TIME.parse(text)))
-    )
-    parsed.toOption match {
+    _iso_date(value) match {
       case Some(referencedate) => Consequence.success(referencedate)
       case None =>
         Consequence.resourceInvalid(
@@ -252,6 +248,15 @@ private[scraper] object DomExtraction {
           if normalizer.parameters.isEmpty =>
         Consequence.unit
       case kind @ ("lowercase" | "uppercase") =>
+        Consequence.resourceInvalid(s"$kind does not accept parameters")
+      case "parse_iso_date" if normalizer.parameters.isEmpty => Consequence.unit
+      case "parse_iso_date" =>
+        Consequence.resourceInvalid("parse_iso_date does not accept parameters")
+      case kind @ ("parse_date" | "parse_datetime" | "parse_date_range_start" |
+          "parse_date_range_end") if normalizer.parameters.isEmpty =>
+        Consequence.unit
+      case kind @ ("parse_date" | "parse_datetime" | "parse_date_range_start" |
+          "parse_date_range_end") =>
         Consequence.resourceInvalid(s"$kind does not accept parameters")
       case "empty_to_null" if normalizer.parameters.isEmpty => Consequence.unit
       case "empty_to_null" =>
@@ -638,6 +643,30 @@ private[scraper] object DomExtraction {
         Consequence.success(Some(text.toLowerCase(java.util.Locale.ROOT)))
       case "uppercase" =>
         Consequence.success(Some(text.toUpperCase(java.util.Locale.ROOT)))
+      case "parse_iso_date" =>
+        _iso_date(text) match {
+          case Some(date) => Consequence.success(Some(date.toString))
+          case None =>
+            Consequence.resourceInvalid(
+              "parse_iso_date requires an ISO date or date-time"
+            )
+        }
+      case "parse_date" =>
+        FlexibleDateTimeParser
+          .parseDate(text, _date_time_context)
+          .map(date => Some(date.toString))
+      case "parse_datetime" =>
+        FlexibleDateTimeParser
+          .parseDateTime(text, _date_time_context)
+          .map(datetime => Some(datetime.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)))
+      case "parse_date_range_start" =>
+        FlexibleDateTimeParser
+          .parseDateRange(text, _date_time_context)
+          .map(range => Some(range.start.toString))
+      case "parse_date_range_end" =>
+        FlexibleDateTimeParser
+          .parseDateRange(text, _date_time_context)
+          .map(range => Some(range.end.toString))
       case "empty_to_null" =>
         Consequence.success(Option(text).filter(_.nonEmpty))
       case other =>
@@ -647,6 +676,28 @@ private[scraper] object DomExtraction {
 
   private def _normalization_kind(normalizer: NormalizationRule): String =
     normalizer.kind.trim.toLowerCase(java.util.Locale.ROOT).replace('-', '_')
+
+  private def _iso_date(value: String): Option[LocalDate] = {
+    val text = value.trim
+    Try(LocalDate.parse(text))
+      .orElse(Try(LocalDate.from(DateTimeFormatter.ISO_DATE_TIME.parse(text))))
+      .toOption
+  }
+
+  private def _date_time_context(using
+      executioncontext: ExecutionContext,
+      extractioncontext: ExtractRecordsContext
+  ): FlexibleDateTimeParser.Context = {
+    val timezone = extractioncontext.timezone.getOrElse(executioncontext.core.timezone)
+    val referencedate = extractioncontext.referencedate.getOrElse(
+      LocalDate.now(executioncontext.core.clock.withZone(timezone))
+    )
+    FlexibleDateTimeParser.Context(
+      extractioncontext.locale.getOrElse(executioncontext.core.locale),
+      timezone,
+      referencedate
+    )
+  }
 
   private def _stop_word_values(
       normalizer: NormalizationRule
