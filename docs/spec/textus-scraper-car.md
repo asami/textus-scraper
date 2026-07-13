@@ -218,8 +218,9 @@ formatting alone do not satisfy this canonicalization contract.
 The first stable scraper-specific normalization vocabulary is:
 
 - `remove_stop_words`: requires one or more `RuleParameter` entries named
-  `value`; removes each literal value in declaration order, then reapplies the
-  CNCF display-safe profile to canonicalize whitespace introduced by removal;
+  `value`; canonicalizes each value through the CNCF display-safe profile,
+  removes each literal value in declaration order, then reapplies the profile
+  to canonicalize whitespace introduced by removal;
 - `replace_literal`: requires exactly one `from` and one `to` parameter,
   canonicalizes both through the CNCF display-safe profile, replaces every
   literal `from` occurrence, and reapplies display-safe normalization; `from`

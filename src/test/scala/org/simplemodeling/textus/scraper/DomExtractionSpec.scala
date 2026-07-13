@@ -370,6 +370,34 @@ final class DomExtractionSpec
       result.diagnostics.head.message should include("Required field")
     }
 
+    "canonicalize stop-word rule values before literal removal" in {
+      Given("a full-width stop word and a canonical source heading")
+      val rule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "remove_stop_words",
+            Vector(RuleParameter("value", "ＡＲＴ１２３"))
+          )
+        )
+      )
+      val request = ExtractRecordsRequest(
+        "<article><h2>ART123 光と色</h2></article>",
+        None,
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords canonicalizes the stop-word rule constant")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("width differences do not prevent literal removal")
+      result.records.flatMap(_.getString("title")) shouldBe Vector("光と色")
+    }
+
     "replace canonical literal text through an ordered normalizer" in {
       Given("a full-width source label and a canonical replacement rule")
       val rule = _title_rule(
@@ -408,6 +436,14 @@ final class DomExtractionSpec
       val malformedrule = _title_rule(
         Vector(NormalizationRule("remove_stop_words", Vector.empty))
       )
+      val canonicalblankrule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "remove_stop_words",
+            Vector(RuleParameter("value", "　"))
+          )
+        )
+      )
       val unknownrule = _title_rule(
         Vector(NormalizationRule("unknown_normalizer", Vector.empty))
       )
@@ -430,6 +466,9 @@ final class DomExtractionSpec
         None
       )
       val unknownrequest = malformedrequest.copy(inline_rule = Some(unknownrule))
+      val canonicalblankrequest = malformedrequest.copy(
+        inline_rule = Some(canonicalblankrule)
+      )
       val invalidreplacementrequest = malformedrequest.copy(
         inline_rule = Some(invalidreplacementrule)
       )
@@ -437,6 +476,9 @@ final class DomExtractionSpec
       When("ExtractRecords validates each rule before selecting field values")
       val malformedresult = DomExtraction.extractRecords(malformedrequest)
       val unknownresult = DomExtraction.extractRecords(unknownrequest)
+      val canonicalblankresult = DomExtraction.extractRecords(
+        canonicalblankrequest
+      )
       val invalidreplacementresult = DomExtraction.extractRecords(
         invalidreplacementrequest
       )
@@ -447,6 +489,11 @@ final class DomExtractionSpec
         .asInstanceOf[Consequence.Failure[_]]
         .conclusion
         .display should include("requires at least one non-empty value parameter")
+      canonicalblankresult shouldBe a[Consequence.Failure[_]]
+      canonicalblankresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("requires non-empty canonical value parameters")
       unknownresult shouldBe a[Consequence.Failure[_]]
       unknownresult
         .asInstanceOf[Consequence.Failure[_]]

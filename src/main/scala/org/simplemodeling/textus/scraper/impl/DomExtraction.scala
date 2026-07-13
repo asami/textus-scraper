@@ -544,19 +544,31 @@ private[scraper] object DomExtraction {
 
   private def _stop_word_values(
       normalizer: NormalizationRule
-  ): Consequence[Vector[String]] = {
+  )(using ExecutionContext): Consequence[Vector[String]] = {
     val invalidnames = normalizer.parameters.filterNot(_.name == "value")
     val values = normalizer.parameters.map(_.value)
     if (invalidnames.nonEmpty)
       Consequence.resourceInvalid(
         "remove_stop_words accepts only value parameters"
       )
-    else if (values.isEmpty || values.exists(_.isEmpty))
+    else if (values.isEmpty)
       Consequence.resourceInvalid(
         "remove_stop_words requires at least one non-empty value parameter"
       )
     else
-      Consequence.success(values)
+      values
+        .traverse(value =>
+          TextNormalizer
+            .normalize(TextNormalizationRequest(value))
+            .map(_.text)
+        )
+        .flatMap { canonical =>
+          if (canonical.forall(_.nonEmpty)) Consequence.success(canonical)
+          else
+            Consequence.resourceInvalid(
+              "remove_stop_words requires non-empty canonical value parameters"
+            )
+        }
   }
 
   private def _literal_replacement(
