@@ -191,7 +191,7 @@ private[scraper] object DomExtraction {
       filter: RecordFilterRule
   )(using ExecutionContext): Consequence[Unit] =
     _filter_kind(filter) match {
-      case kind @ ("exclude_exact" | "exclude_prefix")
+      case kind @ ("exclude_exact" | "exclude_prefix" | "include_prefix")
           if filter.parameters.isEmpty =>
         (_filter_field_name(filter), filter.value) match {
           case (Some(_), Some(_)) =>
@@ -207,7 +207,7 @@ private[scraper] object DomExtraction {
               s"$kind requires non-empty field_name and value"
             )
         }
-      case kind @ ("exclude_exact" | "exclude_prefix") =>
+      case kind @ ("exclude_exact" | "exclude_prefix" | "include_prefix") =>
         Consequence.resourceInvalid(
           s"$kind accepts no parameters"
         )
@@ -562,22 +562,23 @@ private[scraper] object DomExtraction {
       (result, filter) =>
         result.flatMap {
           case rejection @ Some(_) => Consequence.success(rejection)
-          case None => _filter_rejection(record, filter)
+          case None => filterRejection(record, filter)
         }
     }
 
-  private def _filter_rejection(
+  private[scraper] def filterRejection(
       record: Record,
       filter: RecordFilterRule
   )(using ExecutionContext): Consequence[Option[ScrapeDiagnostic]] =
     _filter_kind(filter) match {
-      case kind @ ("exclude_exact" | "exclude_prefix") =>
+      case kind @ ("exclude_exact" | "exclude_prefix" | "include_prefix") =>
         val fieldname = _filter_field_name(filter).get
-        val actual = record.getAny(fieldname).map(_.toString)
+        val actual = _filter_values(record, fieldname)
         _canonical_filter_value(filter).map { expected =>
           val rejected = kind match {
             case "exclude_exact" => actual.contains(expected)
             case "exclude_prefix" => actual.exists(_.startsWith(expected))
+            case "include_prefix" => !actual.exists(_.startsWith(expected))
           }
           Option.when(rejected) {
             ScrapeDiagnostic(
@@ -591,6 +592,12 @@ private[scraper] object DomExtraction {
       case other =>
         Consequence.resourceInvalid(s"Unsupported record filter kind: $other")
     }
+
+  private def _filter_values(record: Record, fieldname: String): Vector[String] =
+    record
+      .getVector(fieldname)
+      .map(_.flatMap(value => Option(value).map(_.toString)))
+      .getOrElse(record.getAny(fieldname).map(_.toString).toVector)
 
   private def _filter_kind(filter: RecordFilterRule): String =
     filter.kind.trim.toLowerCase(java.util.Locale.ROOT).replace('-', '_')

@@ -228,15 +228,19 @@ rule failure. If normalization removes a required field value, the record is
 rejected through the existing required-field diagnostic. Regex, alias, date,
 and date-range normalizers remain outside this initial vocabulary.
 
-The first stable record-filter vocabulary is `exclude_exact` and
-`exclude_prefix`. Both require a non-empty `field_name` and `value`, accept no
-parameters, and run after field normalization but before deduplication and
-result paging. The filter value is canonicalized with CNCF `display-safe-v1`
-using the effective execution locale. An exact canonical match or literal
-canonical prefix match removes the record and emits a `rejected` diagnostic for
-the field without copying its value into the diagnostic message. Invalid or
-unknown filter definitions fail before DOM record extraction. Regex,
-host/path-aware URL, length, and date-range filters remain later vocabulary.
+The first stable record-filter vocabulary is `exclude_exact`,
+`exclude_prefix`, and `include_prefix`. All require a non-empty `field_name` and
+`value`, accept no parameters, and run after field normalization but before
+deduplication and result paging. The filter value is canonicalized with CNCF
+`display-safe-v1` using the effective execution locale. An exact canonical
+match or literal canonical prefix match removes a record for exclusion rules.
+An inclusion rule removes records whose field is absent or does not start with
+the literal canonical prefix. For collection-valued fields, exclusion rules
+reject when any element matches, while inclusion rules retain when any element
+matches. Every rejection emits a `rejected` diagnostic for the field without
+copying its value into the diagnostic message. Invalid or unknown filter
+definitions fail before DOM record extraction. Regex, host/path-aware URL,
+length, and date-range filters remain later vocabulary.
 
 ### Rule Resolution and Precedence
 

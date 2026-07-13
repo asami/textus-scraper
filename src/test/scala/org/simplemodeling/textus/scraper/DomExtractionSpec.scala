@@ -8,6 +8,7 @@ package org.simplemodeling.textus.scraper
 import java.util.Locale
 import org.goldenport.Consequence
 import org.goldenport.cncf.context.ExecutionContext
+import org.goldenport.record.Record
 import org.scalatest.GivenWhenThen
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -560,6 +561,90 @@ final class DomExtractionSpec
       )
       result.diagnostics should have size 1
       result.diagnostics.head.message should include("exclude_prefix")
+    }
+
+    "include only records matching a literal normalized field prefix" in {
+      Given("resolved source URLs containing exhibition and notice paths")
+      val rule = ExtractionRule(
+        None,
+        None,
+        Vector("article"),
+        RecordSelectorPolicy.first_non_empty,
+        Vector(
+          ExtractionFieldRule(
+            "source_url",
+            Some(false),
+            Vector(
+              FieldSourceRule(
+                FieldSourceKind.resolved_url,
+                Some("a"),
+                Some("href"),
+                None,
+                None,
+                Vector.empty
+              )
+            ),
+            Vector.empty
+          )
+        ),
+        Vector(
+          RecordFilterRule(
+            "include_prefix",
+            Some("source_url"),
+            Some("https://museum.example/exhibitions/"),
+            Vector.empty
+          )
+        ),
+        Vector.empty
+      )
+      val request = ExtractRecordsRequest(
+        """<article><a href="/news/notice">Notice</a></article>
+          |<article><a href="/exhibitions/light">Exhibition</a></article>
+          |<article><span>Missing URL</span></article>""".stripMargin,
+        Some("https://museum.example/"),
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords applies the inclusive prefix filter")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("only the exhibition URL remains and non-matches are diagnosed")
+      result.records.flatMap(_.getString("source_url")) shouldBe Vector(
+        "https://museum.example/exhibitions/light"
+      )
+      result.diagnostics should have size 2
+      all(result.diagnostics.map(_.message)) should include("include_prefix")
+    }
+
+    "evaluate collection-valued filter fields element by element" in {
+      Given("a repeated text field where only one value has the required prefix")
+      val filter = RecordFilterRule(
+        "include_prefix",
+        Some("labels"),
+        Some("Exhibition:"),
+        Vector.empty
+      )
+      val matching = Record.data(
+        "labels" -> Vector("Notice", "Exhibition: Light")
+      )
+      val nonmatching = Record.data("labels" -> Vector("Notice", "Closure"))
+
+      When("the record filter evaluates each repeated value")
+      val matchingresult = _success(
+        DomExtraction.filterRejection(matching, filter)
+      )
+      val nonmatchingresult = _success(
+        DomExtraction.filterRejection(nonmatching, filter)
+      )
+
+      Then("any matching element retains the record without stringifying the collection")
+      matchingresult shouldBe None
+      nonmatchingresult.map(_.message) should contain("Record rejected by include_prefix filter")
     }
 
     "reject ambiguous rule sources before parsing HTML" in {
