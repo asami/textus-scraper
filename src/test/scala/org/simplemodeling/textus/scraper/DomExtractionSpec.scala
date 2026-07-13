@@ -510,6 +510,62 @@ final class DomExtractionSpec
       )
     }
 
+    "remove canonical prefixes and suffixes only at field edges" in {
+      Given("titles with chained width-variant labels and one internal label")
+      val prefixrequest = ExtractRecordsRequest(
+        """<article><h2>開催中の展覧会 光と色</h2></article>
+          |<article><h2>光と開催中の展覧会と色</h2></article>""".stripMargin,
+        None,
+        Some(
+          _title_rule(
+            Vector(
+              NormalizationRule(
+                "remove_prefixes",
+                Vector(
+                  RuleParameter("value", "開催中"),
+                  RuleParameter("value", "の展覧会")
+                )
+              )
+            )
+          )
+        ),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+      val suffixrequest = prefixrequest.copy(
+        body = "<article><h2>光と色　開催予定　ＥＸＨＩＢＩＴＩＯＮ</h2></article>",
+        inline_rule = Some(
+          _title_rule(
+            Vector(
+              NormalizationRule(
+                "remove_suffixes",
+                Vector(
+                  RuleParameter("value", "EXHIBITION"),
+                  RuleParameter("value", "開催予定")
+                )
+              )
+            )
+          )
+        )
+      )
+
+      When("ExtractRecords removes matching edges in declaration order")
+      val prefixresult = _success(DomExtraction.extractRecords(prefixrequest))
+      val suffixresult = _success(DomExtraction.extractRecords(suffixrequest))
+
+      Then("chained edge labels are removed without changing internal text")
+      prefixresult.records.flatMap(_.getString("title")) shouldBe Vector(
+        "光と色",
+        "光と開催中の展覧会と色"
+      )
+      suffixresult.records.flatMap(_.getString("title")) shouldBe Vector(
+        "光と色"
+      )
+    }
+
     "reject malformed and unknown normalization rules before extracting values" in {
       Given("normalizers that are invalid even when their field selector has no value")
       val malformedrule = _title_rule(
@@ -574,6 +630,22 @@ final class DomExtractionSpec
           )
         )
       )
+      val emptyedgerule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "remove_prefixes",
+            Vector(RuleParameter("value", "　"))
+          )
+        )
+      )
+      val invalidedgerule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "remove_suffixes",
+            Vector(RuleParameter("suffix", "EXHIBITION"))
+          )
+        )
+      )
       val malformedrequest = ExtractRecordsRequest(
         "<article><p>title is absent</p></article>",
         None,
@@ -603,6 +675,12 @@ final class DomExtractionSpec
       val emptyaliasrequest = malformedrequest.copy(
         inline_rule = Some(emptyaliasrule)
       )
+      val emptyedgerequest = malformedrequest.copy(
+        inline_rule = Some(emptyedgerule)
+      )
+      val invalidedgerequest = malformedrequest.copy(
+        inline_rule = Some(invalidedgerule)
+      )
 
       When("ExtractRecords validates each rule before selecting field values")
       val malformedresult = DomExtraction.extractRecords(malformedrequest)
@@ -624,6 +702,12 @@ final class DomExtractionSpec
       )
       val emptyaliasresult = DomExtraction.extractRecords(
         emptyaliasrequest
+      )
+      val emptyedgeresult = DomExtraction.extractRecords(
+        emptyedgerequest
+      )
+      val invalidedgeresult = DomExtraction.extractRecords(
+        invalidedgerequest
       )
 
       Then("all invalid definitions fail without depending on extracted data")
@@ -663,6 +747,16 @@ final class DomExtractionSpec
         .asInstanceOf[Consequence.Failure[_]]
         .conclusion
         .display should include("non-empty canonical from and to parameters")
+      emptyedgeresult shouldBe a[Consequence.Failure[_]]
+      emptyedgeresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("non-empty canonical value parameters")
+      invalidedgeresult shouldBe a[Consequence.Failure[_]]
+      invalidedgeresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("accepts only value parameters")
       invalidreplacementresult
         .asInstanceOf[Consequence.Failure[_]]
         .conclusion

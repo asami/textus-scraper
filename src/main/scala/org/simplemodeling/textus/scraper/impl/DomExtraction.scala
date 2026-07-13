@@ -177,6 +177,8 @@ private[scraper] object DomExtraction {
       case "remove_stop_words" => _stop_word_values(normalizer).map(_ => ())
       case "replace_literal" => _literal_replacement(normalizer).map(_ => ())
       case "alias_map" => _alias_map(normalizer).map(_ => ())
+      case kind @ ("remove_prefixes" | "remove_suffixes") =>
+        _edge_values(normalizer, kind).map(_ => ())
       case kind @ ("lowercase" | "uppercase")
           if normalizer.parameters.isEmpty =>
         Consequence.unit
@@ -542,6 +544,10 @@ private[scraper] object DomExtraction {
         _alias_map(normalizer).map { aliases =>
           Some(aliases.find(_._1 == text).fold(text)(_._2))
         }
+      case kind @ ("remove_prefixes" | "remove_suffixes") =>
+        _edge_values(normalizer, kind)
+          .flatMap(_remove_edges(text, _, kind))
+          .map(Some(_))
       case "lowercase" =>
         Consequence.success(Some(text.toLowerCase(java.util.Locale.ROOT)))
       case "uppercase" =>
@@ -662,6 +668,56 @@ private[scraper] object DomExtraction {
             )
         }
   }
+
+  private def _edge_values(
+      normalizer: NormalizationRule,
+      kind: String
+  )(using ExecutionContext): Consequence[Vector[String]] = {
+    val invalidnames = normalizer.parameters.filterNot(_.name == "value")
+    val values = normalizer.parameters.map(_.value)
+    if (invalidnames.nonEmpty)
+      Consequence.resourceInvalid(s"$kind accepts only value parameters")
+    else if (values.isEmpty)
+      Consequence.resourceInvalid(
+        s"$kind requires at least one non-empty value parameter"
+      )
+    else
+      values
+        .traverse(value =>
+          TextNormalizer
+            .normalize(TextNormalizationRequest(value))
+            .map(_.text)
+        )
+        .flatMap { canonical =>
+          if (canonical.forall(_.nonEmpty)) Consequence.success(canonical)
+          else
+            Consequence.resourceInvalid(
+              s"$kind requires non-empty canonical value parameters"
+            )
+        }
+  }
+
+  private def _remove_edges(
+      text: String,
+      values: Vector[String],
+      kind: String
+  )(using ExecutionContext): Consequence[String] =
+    values.foldLeft(Consequence.success(text)) { (result, value) =>
+      result.flatMap { current =>
+        val removed = kind match {
+          case "remove_prefixes" if current.startsWith(value) =>
+            current.substring(value.length)
+          case "remove_suffixes" if current.endsWith(value) =>
+            current.substring(0, current.length - value.length)
+          case _ => current
+        }
+        if (removed == current) Consequence.success(current)
+        else
+          TextNormalizer
+            .normalize(TextNormalizationRequest(removed))
+            .map(_.text)
+      }
+    }
 
   private def _apply_filters(
       records: Vector[ExtractedRecord],

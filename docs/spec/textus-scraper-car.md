@@ -234,6 +234,11 @@ The first stable scraper-specific normalization vocabulary is:
   parameter maps to the nth `to` parameter regardless of how the two parameter
   names are interleaved; canonical keys must be non-empty and unique, and
   canonical replacement values must be non-empty;
+- `remove_prefixes` and `remove_suffixes`: require one or more ordered `value`
+  parameters, canonicalize each value through the CNCF display-safe profile,
+  and remove each literal only when it matches the current field edge;
+  display-safe normalization runs after every removal so chained labels are
+  evaluated predictably;
 - `empty_to_null`: converts an empty canonical string to a missing field value.
 
 Normalizers execute in declaration order. A missing required parameter, an
