@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 13, 2026
+ * @version Jul. 14, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper
@@ -1399,6 +1399,49 @@ final class DomExtractionSpec
       rejectedprovenance.getAny("rejection_kinds") shouldBe Some(
         Vector("record_rejected")
       )
+    }
+
+    "exclude records containing normalized literal field values" in {
+      Given("full-width titles, repeated exclusion values, and collection fields")
+      val filter = RecordFilterRule(
+        "exclude_contains",
+        Some("title"),
+        Some("ＡＲＴ１２３"),
+        Vector(RuleParameter("value", "イベント案内"))
+      )
+      val rule = _title_rule(Vector.empty, Vector(filter))
+      val request = ExtractRecordsRequest(
+        """<article><h2>特集 ＡＲＴ123 ワークショップ</h2></article>
+          |<article><h2>夏のイベント案内</h2></article>
+          |<article><h2>光と色の展覧会</h2></article>""".stripMargin,
+        None,
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords evaluates canonical literal containment")
+      val result = _success(DomExtraction.extractRecords(request))
+      val collectionresult = _success(
+        DomExtraction.filterRejection(
+          Record.data("title" -> Vector("光と色", "イベント案内")),
+          filter
+        )
+      )
+      val missingresult = _success(
+        DomExtraction.filterRejection(Record.data("other" -> "イベント案内"), filter)
+      )
+
+      Then("matching scalar and collection records are rejected without exposing values")
+      result.records.flatMap(_.getString("title")) shouldBe Vector("光と色の展覧会")
+      result.diagnostics should have size 2
+      all(result.diagnostics.map(_.message)) shouldBe
+        "Record rejected by exclude_contains filter"
+      collectionresult.map(_.field_name) shouldBe Some(Some("title"))
+      missingresult shouldBe None
     }
 
     "include normalized text within inclusive Unicode length bounds" in {

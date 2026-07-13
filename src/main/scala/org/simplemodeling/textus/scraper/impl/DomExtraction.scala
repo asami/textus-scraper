@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 13, 2026
+ * @version Jul. 14, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper.impl
@@ -443,7 +443,9 @@ private[scraper] object DomExtraction {
       filter: RecordFilterRule
   )(using ExecutionContext, ExtractRecordsContext): Consequence[Unit] =
     _filter_kind(filter) match {
-      case kind @ ("exclude_exact" | "exclude_prefix" | "include_prefix") =>
+      case kind @ (
+            "exclude_exact" | "exclude_prefix" | "exclude_contains" | "include_prefix"
+          ) =>
         (_filter_field_name(filter), filter.value) match {
           case (Some(_), Some(_)) =>
             _canonical_filter_values(filter).flatMap { values =>
@@ -1617,13 +1619,16 @@ private[scraper] object DomExtraction {
       filter: RecordFilterRule
   )(using ExecutionContext, ExtractRecordsContext): Consequence[Option[ScrapeDiagnostic]] =
     _filter_kind(filter) match {
-      case kind @ ("exclude_exact" | "exclude_prefix" | "include_prefix") =>
+      case kind @ (
+            "exclude_exact" | "exclude_prefix" | "exclude_contains" | "include_prefix"
+          ) =>
         val fieldname = _filter_field_name(filter).get
         val actual = _filter_values(record, fieldname)
         _canonical_filter_values(filter).map { expected =>
           val rejected = kind match {
             case "exclude_exact" => actual.exists(expected.contains)
             case "exclude_prefix" => _has_prefix_match(actual, expected)
+            case "exclude_contains" => _has_contains_match(actual, expected)
             case "include_prefix" => !_has_prefix_match(actual, expected)
           }
           Option.when(rejected) {
@@ -1703,6 +1708,12 @@ private[scraper] object DomExtraction {
       expected: Vector[String]
   ): Boolean =
     actual.exists(value => expected.exists(value.startsWith))
+
+  private def _has_contains_match(
+      actual: Vector[String],
+      expected: Vector[String]
+  ): Boolean =
+    actual.exists(value => expected.exists(value.contains))
 
   private def _filter_values(record: Record, fieldname: String): Vector[String] =
     record

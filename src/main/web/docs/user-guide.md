@@ -63,9 +63,9 @@ locale-independent Unicode semantics. Alias maps use matching ordered `from`
 and `to` parameters for exact canonical name replacement: the nth `from` maps
 to the nth `to` even when parameter names are interleaved. Edge-removal rules
 use ordered display-safe `value` parameters. Prefix and suffix values are
-removed only from the current field edge. The `exclude_exact` and
-`exclude_prefix` record filters reject a normalized exact field value or
-literal prefix.
+removed only from the current field edge. The `exclude_exact`,
+`exclude_prefix`, and `exclude_contains` record filters reject a normalized
+exact field value, literal prefix, or literal substring respectively.
 `include_prefix` retains only records whose field starts with its normalized
 literal prefix. All rejected records retain a diagnostic. `include_url_host`
 and `exclude_url_host` compare

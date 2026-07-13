@@ -349,7 +349,9 @@ The first stable scraper-specific normalization vocabulary is:
 - `parse_date_range_start` and `parse_date_range_end`: accept no parameters,
   parse Japanese, year-first numeric, or English date ranges, and project the
   canonical start or end date; an omitted end year follows the start year and
-  advances across New Year when the end month/day precedes the start;
+  advances across New Year when the end month/day precedes the start; two
+  complete numeric dates separated only by whitespace and optional English
+  weekday labels are also treated as a range;
 - `empty_to_null`: converts an empty canonical string to a missing field value.
 
 Normalizers execute in declaration order. A missing required parameter, an
@@ -361,19 +363,20 @@ forms such as `07/08/2026` fail instead of selecting an unstated month/day
 ordering. Named/configured alias dictionaries and regex normalizers remain
 outside this initial vocabulary.
 
-The first stable record-filter vocabulary is `exclude_exact`,
-`exclude_prefix`, and `include_prefix`. All require a non-empty `field_name` and
-primary `value`, and run after field normalization but before deduplication and
-result paging. Repeated `value` parameters add ordered alternatives; any other
-parameter name is invalid. Text filter values are canonicalized with CNCF
-`display-safe-v1` using the effective execution locale. An exact canonical
-match or literal canonical prefix match removes a record for exclusion rules.
-An inclusion rule removes records whose field is absent or does not start with
-the literal canonical prefix. For collection-valued fields, exclusion rules
-reject when any element matches, while inclusion rules retain when any element
-matches. Every rejection emits a `rejected` diagnostic for the field without
-copying its value into the diagnostic message. Invalid or unknown filter
-definitions fail before DOM record extraction.
+The stable text record-filter vocabulary is `exclude_exact`, `exclude_prefix`,
+`exclude_contains`, and `include_prefix`. All require a non-empty `field_name`
+and primary `value`, and run after field normalization but before deduplication
+and result paging. Repeated `value` parameters add ordered alternatives; any
+other parameter name is invalid. Text filter values are canonicalized with
+CNCF `display-safe-v1` using the effective execution locale. Exclusion rules
+remove a record on an exact match, literal prefix match, or literal containment
+match according to their kind. `include_prefix` removes records whose field is
+absent or does not start with the literal canonical prefix. For
+collection-valued fields, exclusion rules reject when any element matches,
+while inclusion rules retain when any element matches. Every rejection emits a
+`rejected` diagnostic for the field without copying its value into the
+diagnostic message. Invalid or unknown filter definitions fail before DOM
+record extraction. Regex matching is deliberately outside this vocabulary.
 
 The initial URL-specific vocabulary is `include_url_host` and
 `exclude_url_host`. Their value is one DNS host without a scheme, port, path,

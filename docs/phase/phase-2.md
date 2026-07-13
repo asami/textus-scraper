@@ -168,3 +168,17 @@ ArtScene's Yamanashi driver explicitly selects
 standard behavior. This maintenance does not add authenticated sessions,
 arbitrary headers, application-side Docker execution, or implicit dynamic
 fallback.
+
+Operational ArtScene migration on 2026-07-14 added two provider-neutral static
+extraction capabilities without reopening Phase 2:
+
+- `exclude_contains` rejects records when any normalized scalar or collection
+  field value contains one of the configured literal values. Facility-specific
+  vocabulary remains in the consuming CAR rule/profile.
+- flexible period parsing recognizes two complete numeric dates separated only
+  by whitespace and optional English weekday labels, such as
+  `2026/10/03 SAT 2026/12/27 SUN`.
+
+Both capabilities are covered by deterministic Textus Scraper specifications
+and were verified through ArtScene's packaged Scraper CAR path against six
+targeted official museum sites.

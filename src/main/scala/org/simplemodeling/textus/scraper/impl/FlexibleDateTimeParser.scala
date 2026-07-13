@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 13, 2026
+ * @version Jul. 14, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper.impl
@@ -33,6 +33,10 @@ private[scraper] object FlexibleDateTimeParser {
     raw"""(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日${_weekday}\s*${_range_separator}\s*(?:(\d{4})年\s*)?(\d{1,2})月\s*(\d{1,2})日${_weekday}""".r
   private val _numeric_range =
     raw"""(\d{4})[./-](\d{1,2})[./-](\d{1,2})${_weekday}\s*${_range_separator}\s*(?:(\d{4})[./-])?(\d{1,2})[./-](\d{1,2})${_weekday}""".r
+  private val _latin_weekday =
+    raw"""(?:\s+(?i:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?))?"""
+  private val _numeric_implicit_range =
+    raw"""(\d{4})[./-](\d{1,2})[./-](\d{1,2})${_weekday}${_latin_weekday}\s+(\d{4})[./-](\d{1,2})[./-](\d{1,2})${_weekday}${_latin_weekday}""".r
   private val _english_range =
     raw"""(?i)([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?${_weekday},?\s+(\d{4})${_weekday}\s*${_range_separator}\s*([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?${_weekday}(?:,?\s+(\d{4}))?${_weekday}""".r
   private val _english_day_first_range =
@@ -171,6 +175,14 @@ private[scraper] object FlexibleDateTimeParser {
     val parsed =
       _matched_range(_japanese_range, text, context, _japanese_range_parts)
         .orElse(_matched_range(_numeric_range, text, context, _numeric_range_parts))
+        .orElse(
+          _matched_range(
+            _numeric_implicit_range,
+            text,
+            context,
+            _numeric_range_parts
+          )
+        )
         .orElse(_matched_range(_english_range, text, context, _english_range_parts))
         .orElse(
           _matched_range(
@@ -225,6 +237,12 @@ private[scraper] object FlexibleDateTimeParser {
     val matched =
       _matched_range_source(_japanese_range, text, context, _japanese_range_parts)
         .orElse(_matched_range_source(_numeric_range, text, context, _numeric_range_parts))
+        .orElse(_matched_range_source(
+          _numeric_implicit_range,
+          text,
+          context,
+          _numeric_range_parts
+        ))
         .orElse(_matched_range_source(_english_range, text, context, _english_range_parts))
         .orElse(_matched_range_source(
           _english_end_year_range,

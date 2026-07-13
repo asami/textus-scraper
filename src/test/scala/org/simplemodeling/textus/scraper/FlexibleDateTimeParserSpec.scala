@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 13, 2026
+ * @version Jul. 14, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper
@@ -96,6 +96,10 @@ final class FlexibleDateTimeParserSpec
           (LocalDate.of(2026, 6, 6), LocalDate.of(2026, 8, 30)),
         "2026-07-18~2026-12-06" ->
           (LocalDate.of(2026, 7, 18), LocalDate.of(2026, 12, 6)),
+        "2026/10/03 SAT 2026/12/27 SUN" ->
+          (LocalDate.of(2026, 10, 3), LocalDate.of(2026, 12, 27)),
+        "2026/10/03 Saturday 2026/12/27 Sunday" ->
+          (LocalDate.of(2026, 10, 3), LocalDate.of(2026, 12, 27)),
         "June 16, 2026 (Tue)-August 23, 2026 (Sun)" ->
           (LocalDate.of(2026, 6, 16), LocalDate.of(2026, 8, 23)),
         "2026年5月20日（水）ー7月12日（日）" ->
