@@ -220,13 +220,18 @@ The first stable scraper-specific normalization vocabulary is:
 - `remove_stop_words`: requires one or more `RuleParameter` entries named
   `value`; removes each literal value in declaration order, then reapplies the
   CNCF display-safe profile to canonicalize whitespace introduced by removal;
+- `replace_literal`: requires exactly one `from` and one `to` parameter,
+  canonicalizes both through the CNCF display-safe profile, replaces every
+  literal `from` occurrence, and reapplies display-safe normalization; `from`
+  must remain non-empty after canonicalization while `to` may be empty;
 - `empty_to_null`: converts an empty canonical string to a missing field value.
 
 Normalizers execute in declaration order. A missing required parameter, an
 unknown normalization kind, or application to a non-text value is a structured
 rule failure. If normalization removes a required field value, the record is
-rejected through the existing required-field diagnostic. Regex, alias, date,
-and date-range normalizers remain outside this initial vocabulary.
+rejected through the existing required-field diagnostic. Regex, configured
+alias dictionaries, date, and date-range normalizers remain outside this
+initial vocabulary.
 
 The first stable record-filter vocabulary is `exclude_exact`,
 `exclude_prefix`, and `include_prefix`. All require a non-empty `field_name` and

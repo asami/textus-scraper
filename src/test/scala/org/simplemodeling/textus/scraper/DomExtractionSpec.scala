@@ -370,6 +370,39 @@ final class DomExtractionSpec
       result.diagnostics.head.message should include("Required field")
     }
 
+    "replace canonical literal text through an ordered normalizer" in {
+      Given("a full-width source label and a canonical replacement rule")
+      val rule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "replace_literal",
+            Vector(
+              RuleParameter("from", "EXHIBITION"),
+              RuleParameter("to", "企画展")
+            )
+          )
+        )
+      )
+      val request = ExtractRecordsRequest(
+        "<article><h2>ＥＸＨＩＢＩＴＩＯＮ 光と色</h2></article>",
+        None,
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords canonicalizes and replaces the literal label")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("the canonical replacement becomes the stored display title")
+      result.records.flatMap(_.getString("title")) shouldBe Vector(
+        "企画展 光と色"
+      )
+    }
+
     "reject malformed and unknown normalization rules before extracting values" in {
       Given("normalizers that are invalid even when their field selector has no value")
       val malformedrule = _title_rule(
@@ -377,6 +410,14 @@ final class DomExtractionSpec
       )
       val unknownrule = _title_rule(
         Vector(NormalizationRule("unknown_normalizer", Vector.empty))
+      )
+      val invalidreplacementrule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "replace_literal",
+            Vector(RuleParameter("from", "EXHIBITION"))
+          )
+        )
       )
       val malformedrequest = ExtractRecordsRequest(
         "<article><p>title is absent</p></article>",
@@ -389,12 +430,18 @@ final class DomExtractionSpec
         None
       )
       val unknownrequest = malformedrequest.copy(inline_rule = Some(unknownrule))
+      val invalidreplacementrequest = malformedrequest.copy(
+        inline_rule = Some(invalidreplacementrule)
+      )
 
       When("ExtractRecords validates each rule before selecting field values")
       val malformedresult = DomExtraction.extractRecords(malformedrequest)
       val unknownresult = DomExtraction.extractRecords(unknownrequest)
+      val invalidreplacementresult = DomExtraction.extractRecords(
+        invalidreplacementrequest
+      )
 
-      Then("both invalid definitions fail without depending on extracted data")
+      Then("all invalid definitions fail without depending on extracted data")
       malformedresult shouldBe a[Consequence.Failure[_]]
       malformedresult
         .asInstanceOf[Consequence.Failure[_]]
@@ -405,6 +452,11 @@ final class DomExtractionSpec
         .asInstanceOf[Consequence.Failure[_]]
         .conclusion
         .display should include("Unsupported normalization kind")
+      invalidreplacementresult shouldBe a[Consequence.Failure[_]]
+      invalidreplacementresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("requires exactly one from and one to parameter")
     }
 
     "exclude normalized exact field values with rejection diagnostics" in {

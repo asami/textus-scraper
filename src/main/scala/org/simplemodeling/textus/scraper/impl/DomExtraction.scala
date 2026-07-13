@@ -167,14 +167,15 @@ private[scraper] object DomExtraction {
 
   private def _validate_normalizers(
       normalizers: Vector[NormalizationRule]
-  ): Consequence[Unit] =
+  )(using ExecutionContext): Consequence[Unit] =
     normalizers.traverse_(_validate_normalizer)
 
   private def _validate_normalizer(
       normalizer: NormalizationRule
-  ): Consequence[Unit] =
+  )(using ExecutionContext): Consequence[Unit] =
     _normalization_kind(normalizer) match {
       case "remove_stop_words" => _stop_word_values(normalizer).map(_ => ())
+      case "replace_literal" => _literal_replacement(normalizer).map(_ => ())
       case "empty_to_null" if normalizer.parameters.isEmpty => Consequence.unit
       case "empty_to_null" =>
         Consequence.resourceInvalid("empty_to_null does not accept parameters")
@@ -525,6 +526,12 @@ private[scraper] object DomExtraction {
             .normalize(TextNormalizationRequest(removed))
             .map(result => Some(result.text))
         }
+      case "replace_literal" =>
+        _literal_replacement(normalizer).flatMap { case (from, to) =>
+          TextNormalizer
+            .normalize(TextNormalizationRequest(text.replace(from, to)))
+            .map(result => Some(result.text))
+        }
       case "empty_to_null" =>
         Consequence.success(Option(text).filter(_.nonEmpty))
       case other =>
@@ -550,6 +557,39 @@ private[scraper] object DomExtraction {
       )
     else
       Consequence.success(values)
+  }
+
+  private def _literal_replacement(
+      normalizer: NormalizationRule
+  )(using ExecutionContext): Consequence[(String, String)] = {
+    val invalidnames = normalizer.parameters.filterNot(x =>
+      x.name == "from" || x.name == "to"
+    )
+    val fromvalues = normalizer.parameters.filter(_.name == "from").map(_.value)
+    val tovalues = normalizer.parameters.filter(_.name == "to").map(_.value)
+    if (invalidnames.nonEmpty)
+      Consequence.resourceInvalid(
+        "replace_literal accepts only from and to parameters"
+      )
+    else if (fromvalues.size != 1 || tovalues.size != 1)
+      Consequence.resourceInvalid(
+        "replace_literal requires exactly one from and one to parameter"
+      )
+    else
+      for {
+        from <- TextNormalizer
+          .normalize(TextNormalizationRequest(fromvalues.head))
+          .map(_.text)
+        to <- TextNormalizer
+          .normalize(TextNormalizationRequest(tovalues.head))
+          .map(_.text)
+        result <-
+          if (from.nonEmpty) Consequence.success(from -> to)
+          else
+            Consequence.resourceInvalid(
+              "replace_literal requires a non-empty canonical from parameter"
+            )
+      } yield result
   }
 
   private def _apply_filters(
