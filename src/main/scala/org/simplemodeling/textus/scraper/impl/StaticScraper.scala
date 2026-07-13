@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 10, 2026
- * @version Jul. 10, 2026
+ * @version Jul. 13, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper.impl
@@ -265,16 +265,31 @@ object StaticSiteNavigator {
     seedUrls: Vector[String],
     loader: StaticSourceLoader,
     options: SourceNavigationOptions = SourceNavigationOptions()
+  ): SourceNavigationResult =
+    load_context(seedUrls, url => loader.load(core, url), options)
+
+  private[scraper] def load_context(
+    seedurls: Vector[String],
+    load: String => StaticSourceLoader.Result,
+    options: SourceNavigationOptions = SourceNavigationOptions()
   ): SourceNavigationResult = {
-    val seeds = seedUrls.flatMap(publicUri).distinctBy(normalizedUrl)
-    val seedresults = _loadPages(core, seeds, loader, options, Vector.empty, Vector.empty, Set.empty)
+    val seeds = seedurls.flatMap(publicUri).distinctBy(normalizedUrl)
+    val seedresults =
+      _load_pages(seeds, load, options, Vector.empty, Vector.empty, Set.empty)
     val candidates = seedresults.pages
       .flatMap(page => candidateLinks(URI.create(page.url), page.body, options).map(link => URI.create(link.url)))
       .distinctBy(normalizedUrl)
       .filterNot(uri => seedresults.visited.contains(normalizedUrl(uri)))
       .sortBy(uri => (-linkScore(uri.toString, options), uri.toString))
       .take(options.maxPages - seedresults.pages.size)
-    val allresults = _loadPages(core, candidates, loader, options, seedresults.pages, seedresults.failures, seedresults.visited)
+    val allresults = _load_pages(
+      candidates,
+      load,
+      options,
+      seedresults.pages,
+      seedresults.failures,
+      seedresults.visited
+    )
     SourceNavigationResult(
       allresults.pages.map(page => SourceContextPage(page.url, page.title, page.text)),
       allresults.failures
@@ -290,7 +305,7 @@ object StaticSiteNavigator {
     document.select("a[href]").asScala.toVector.flatMap { element =>
       val href = element.attr("href")
       val label = s"${element.text()} $href"
-      absoluteUri(pageuri, href).filter { uri =>
+      _absolute_uri(pageuri, href).filter { uri =>
         isSameOrigin(pageuri, uri) &&
           isNavigableHtmlUri(uri) &&
           linkScore(label, options) > 0
@@ -360,10 +375,9 @@ object StaticSiteNavigator {
     visited: Set[String]
   )
 
-  private def _loadPages(
-    core: ActionCall.Core,
+  private def _load_pages(
     uris: Vector[URI],
-    loader: StaticSourceLoader,
+    load: String => StaticSourceLoader.Result,
     options: SourceNavigationOptions,
     pages: Vector[ScrapedHtmlPage],
     failures: Vector[SourceNavigationFailure],
@@ -374,7 +388,7 @@ object StaticSiteNavigator {
         state
       else {
         val nextvisited = state.visited + normalizedUrl(uri)
-        loader.load(core, uri.toString) match {
+        load(uri.toString) match {
           case StaticSourceLoader.Loaded(url, status, body) if status >= 200 && status < 300 =>
             HtmlPageExtractor.extract(url, status, body, options) match {
               case Some(page) => state.copy(pages = state.pages :+ page, visited = nextvisited)
@@ -398,7 +412,7 @@ object StaticSiteNavigator {
       }
     }
 
-  private def absoluteUri(
+  private def _absolute_uri(
     baseuri: URI,
     href: String
   ): Option[URI] =

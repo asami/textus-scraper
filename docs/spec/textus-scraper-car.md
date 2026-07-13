@@ -228,8 +228,16 @@ The baseline extraction diagnostic kinds are stable machine-facing values:
 - `limit_reached`: the result window omitted otherwise available records.
 
 Invalid rules, selectors, and normalizers fail the operation through
-`Consequence` rather than being downgraded to result diagnostics. Network,
-render, and linked-detail diagnostics remain staged work.
+`Consequence` rather than being downgraded to result diagnostics. Extraction
+linked-detail diagnostics remain staged work.
+
+`NavigateSite` preserves partial source-navigation success. A failed page is
+reported in `failures` as `network_error`, `source_error`, or `parse_error`,
+while successfully loaded context pages remain in `pages`. Failure messages
+may identify the requested URL and bounded transport/status information, but
+must not copy source HTML or response bodies. `FetchPage` and `RenderPage`
+operation-wide failures continue through `Consequence`; linked-detail merge
+diagnostics remain staged work.
 
 ### Layered Normalization
 
