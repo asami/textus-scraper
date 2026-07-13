@@ -101,9 +101,16 @@ private[scraper] object DomExtraction {
               rule.selector_policy
             ).flatMap { elements =>
               elements
-                .traverse(element =>
-                  _extract_record(document, element, request.base_url, rule.fields)
-                )
+                .zipWithIndex
+                .traverse { case (element, sourceindex) =>
+                  _extract_record(
+                    document,
+                    element,
+                    request.base_url,
+                    rule.fields,
+                    sourceindex
+                  )
+                }
                 .flatMap(_apply_filters(_, rule.filters))
                 .map { filtered =>
                   val diagnostics = filtered.flatMap(_.diagnostics) ++
@@ -119,6 +126,18 @@ private[scraper] object DomExtraction {
                      else
                        Vector.empty)
                   val accepted = filtered.filter(_.record.nonEmpty)
+                  val rejectedprovenance = filtered
+                    .filter(_.record.isEmpty)
+                    .flatMap { extracted =>
+                      val rejectionkinds =
+                        extracted.diagnostics.map(_.kind).distinct
+                      extracted.provenance.map(
+                        _.toRejectedRecord(
+                          extracted.sourceindex,
+                          rejectionkinds
+                        )
+                      )
+                    }
                   val deduplicated = _deduplicate(
                     accepted,
                     rule.deduplicate_fields
@@ -137,6 +156,7 @@ private[scraper] object DomExtraction {
                     selected.zipWithIndex.flatMap { case (extracted, index) =>
                       extracted.provenance.map(_.toRecord(index))
                     },
+                    rejectedprovenance,
                     rule.name,
                     rule.version
                   )
@@ -406,6 +426,7 @@ private[scraper] object DomExtraction {
 
   private final case class ExtractedRecord(
       record: Option[Record],
+      sourceindex: Int,
       provenance: Vector[FieldProvenance],
       diagnostics: Vector[ScrapeDiagnostic]
   )
@@ -432,10 +453,23 @@ private[scraper] object DomExtraction {
       normalizedvalue: Option[Any],
       normalizers: Vector[NormalizationRule]
   ) {
-    def toRecord(recordindex: Int): Record = {
+    def toRecord(recordindex: Int): Record =
+      _to_record(Vector("record_index" -> recordindex))
+
+    def toRejectedRecord(
+        sourceindex: Int,
+        rejectionkinds: Vector[String]
+    ): Record =
+      _to_record(
+        Vector(
+          "source_record_index" -> sourceindex,
+          "rejection_kinds" -> rejectionkinds
+        )
+      )
+
+    private def _to_record(identityfields: Vector[(String, Any)]): Record = {
       val source = selected.source
-      val fields = Vector[(String, Any)](
-        "record_index" -> recordindex,
+      val fields = identityfields ++ Vector[(String, Any)](
         "field_name" -> fieldname,
         "source_kind" -> source.source.value,
         "raw_value" -> selected.rawvalue,
@@ -460,7 +494,8 @@ private[scraper] object DomExtraction {
       document: Document,
       element: Element,
       baseurl: Option[String],
-      fields: Vector[ExtractionFieldRule]
+      fields: Vector[ExtractionFieldRule],
+      sourceindex: Int
   )(using ExecutionContext, ExtractRecordsContext): Consequence[ExtractedRecord] = {
     val initial = (
       Vector.empty[(String, Any)],
@@ -526,6 +561,7 @@ private[scraper] object DomExtraction {
       .map { case (values, provenance, diagnostics, rejected) =>
         ExtractedRecord(
           if (rejected) None else Some(Record.dataAuto(values*)),
+          sourceindex,
           provenance,
           diagnostics
         )
@@ -1009,11 +1045,22 @@ private[scraper] object DomExtraction {
       filters: Vector[RecordFilterRule]
   )(using ExecutionContext, ExtractRecordsContext): Consequence[Vector[ExtractedRecord]] =
     records.traverse {
-      case rejected @ ExtractedRecord(None, _, _) => Consequence.success(rejected)
-      case extracted @ ExtractedRecord(Some(record), provenance, diagnostics) =>
+      case rejected @ ExtractedRecord(None, _, _, _) =>
+        Consequence.success(rejected)
+      case extracted @ ExtractedRecord(
+            Some(record),
+            sourceindex,
+            provenance,
+            diagnostics
+          ) =>
         _first_filter_rejection(record, filters).map {
           case Some(diagnostic) =>
-            ExtractedRecord(None, provenance, diagnostics :+ diagnostic)
+            ExtractedRecord(
+              None,
+              sourceindex,
+              provenance,
+              diagnostics :+ diagnostic
+            )
           case None => extracted
         }
     }

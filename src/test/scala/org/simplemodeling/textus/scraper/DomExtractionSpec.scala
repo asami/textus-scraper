@@ -446,6 +446,7 @@ final class DomExtractionSpec
       result.field_provenance.head.getString("normalized_value") shouldBe Some(
         "Second"
       )
+      result.rejected_field_provenance shouldBe empty
     }
 
     "report when a high-level result window omits accepted records" in {
@@ -470,6 +471,7 @@ final class DomExtractionSpec
       Then("the partial records carry a limit_reached diagnostic")
       result.records.flatMap(_.getString("title")) shouldBe Vector("First")
       result.diagnostics.map(_.kind) shouldBe Vector("limit_reached")
+      result.rejected_field_provenance shouldBe empty
     }
 
     "apply ordered stop-word and empty-value normalization" in {
@@ -503,6 +505,17 @@ final class DomExtractionSpec
       result.diagnostics should have size 1
       result.diagnostics.head.kind shouldBe "field_missing"
       result.diagnostics.head.message should include("Required field")
+      result.rejected_field_provenance should have size 1
+      val rejectedprovenance = result.rejected_field_provenance.head
+      rejectedprovenance.getAny("source_record_index") shouldBe Some(1)
+      rejectedprovenance.getString("field_name") shouldBe Some("title")
+      rejectedprovenance.getString("raw_value") shouldBe Some(
+        "開催中の展覧会"
+      )
+      rejectedprovenance.getAny("normalized_value") shouldBe None
+      rejectedprovenance.getAny("rejection_kinds") shouldBe Some(
+        Vector("field_missing")
+      )
     }
 
     "canonicalize stop-word rule values before literal removal" in {
@@ -1121,6 +1134,17 @@ final class DomExtractionSpec
       result.diagnostics should have size 1
       result.diagnostics.head.kind shouldBe "record_rejected"
       result.diagnostics.head.field_name shouldBe Some("title")
+      result.rejected_field_provenance should have size 1
+      val rejectedprovenance = result.rejected_field_provenance.head
+      rejectedprovenance.getAny("source_record_index") shouldBe Some(0)
+      rejectedprovenance.getString("field_name") shouldBe Some("title")
+      rejectedprovenance.getString("raw_value") shouldBe Some("ART123")
+      rejectedprovenance.getString("normalized_value") shouldBe Some(
+        "ART123"
+      )
+      rejectedprovenance.getAny("rejection_kinds") shouldBe Some(
+        Vector("record_rejected")
+      )
     }
 
     "include normalized text within inclusive Unicode length bounds" in {

@@ -137,6 +137,9 @@ final class DomExtractionOperationSpec
       extractresponse.get("field_provenance").map(_.label) shouldBe Some(
         "sensitive"
       )
+      extractresponse
+        .get("rejected_field_provenance")
+        .map(_.label) shouldBe Some("sensitive")
     }
   }
 

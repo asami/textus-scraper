@@ -180,6 +180,7 @@ ExtractRecordsResult extends OperationResult
   records: record *
   diagnostics: ScrapeDiagnostic *
   field_provenance: record *
+  rejected_field_provenance: record *
   effective_rule_name: ExtractionRuleName ?
   effective_rule_version: ExtractionRuleVersion ?
 ```
@@ -208,9 +209,16 @@ but before CNCF I18N and scraper normalizers. `normalized_value` is the final
 field value placed in the returned record. Provenance is emitted only for
 records surviving required-field rejection, configured filters, deduplication,
 offset, and limit; `record_index` therefore indexes the returned `records`
-vector. Rejected-record provenance and complete linked-detail merge behavior
-remain staged work. Normalization follows the layered contract defined below;
-detailed field validation belongs to executable contract specs.
+vector.
+
+Each sensitive `rejected_field_provenance` record describes a selected field
+from a record rejected by a required-field rule or configured filter. It uses
+the same field/source/normalization keys as accepted provenance, but replaces
+`record_index` with the zero-based `source_record_index` and adds
+`rejection_kinds: string *`. Deduplication and offset/limit window omission do
+not create rejected provenance. Complete linked-detail merge behavior remains
+staged work. Normalization follows the layered contract defined below; detailed
+field validation belongs to executable contract specs.
 
 The baseline extraction diagnostic kinds are stable machine-facing values:
 
