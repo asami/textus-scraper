@@ -336,6 +336,74 @@ final class DomExtractionSpec
 
       Then("the CNCF profile supplies canonical Japanese display text")
       result.records.head.getString("title") shouldBe Some("ART123 ハンカク")
+      result.field_provenance should have size 1
+      val provenance = result.field_provenance.head
+      provenance.getAny("record_index") shouldBe Some(0)
+      provenance.getString("field_name") shouldBe Some("title")
+      provenance.getString("source_kind") shouldBe Some("text")
+      provenance.getString("selector") shouldBe Some("h2")
+      provenance.getString("raw_value") shouldBe Some("ＡＲＴ１２３　ﾊﾝｶｸ")
+      provenance.getString("normalized_value") shouldBe Some("ART123 ハンカク")
+      provenance.getString("i18n_profile") shouldBe Some("display-safe-v1")
+      provenance.getString("locale") shouldBe Some("ja-JP")
+      provenance.getAny("i18n_transforms") shouldBe Some(
+        Vector("unicode-spacing", "ja-ascii-width", "ja-katakana-width")
+      )
+    }
+
+    "align field provenance after deduplication and paging" in {
+      Given("duplicate source records followed by one distinct exhibition")
+      val rule = ExtractionRule(
+        None,
+        None,
+        Vector("article"),
+        RecordSelectorPolicy.first_non_empty,
+        Vector(
+          ExtractionFieldRule(
+            "title",
+            Some(true),
+            Vector(
+              FieldSourceRule(
+                FieldSourceKind.text,
+                Some("h2"),
+                None,
+                None,
+                None,
+                Vector.empty
+              )
+            ),
+            Vector.empty
+          )
+        ),
+        Vector.empty,
+        Vector("title")
+      )
+      val request = ExtractRecordsRequest(
+        """
+          |<article><h2>First</h2></article>
+          |<article><h2>First</h2></article>
+          |<article><h2>Second</h2></article>
+          |""".stripMargin,
+        None,
+        Some(rule),
+        None,
+        None,
+        None,
+        Some(1),
+        Some(1)
+      )
+
+      When("ExtractRecords deduplicates before applying the result window")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("only the final record contributes index-zero provenance")
+      result.records.flatMap(_.getString("title")) shouldBe Vector("Second")
+      result.field_provenance should have size 1
+      result.field_provenance.head.getAny("record_index") shouldBe Some(0)
+      result.field_provenance.head.getString("raw_value") shouldBe Some("Second")
+      result.field_provenance.head.getString("normalized_value") shouldBe Some(
+        "Second"
+      )
     }
 
     "apply ordered stop-word and empty-value normalization" in {

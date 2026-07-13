@@ -14,7 +14,11 @@ import scala.util.Try
 import cats.syntax.all.*
 import org.goldenport.Consequence
 import org.goldenport.cncf.context.ExecutionContext
-import org.goldenport.cncf.i18n.{TextNormalizationRequest, TextNormalizer}
+import org.goldenport.cncf.i18n.{
+  TextNormalizationRequest,
+  TextNormalizationResult,
+  TextNormalizer
+}
 import org.goldenport.record.Record
 import org.jsoup.Jsoup
 import org.jsoup.nodes.{Document, Element}
@@ -95,9 +99,6 @@ private[scraper] object DomExtraction {
                 )
                 .flatMap(_apply_filters(_, rule.filters))
                 .map { filtered =>
-                  val accepted = filtered.collect {
-                    case ExtractedRecord(Some(record), _) => record
-                  }
                   val diagnostics = filtered.flatMap(_.diagnostics) ++
                     (if (elements.isEmpty)
                        Vector(
@@ -110,11 +111,19 @@ private[scraper] object DomExtraction {
                        )
                      else
                        Vector.empty)
-                  val deduplicated =
-                    _deduplicate(accepted, rule.deduplicate_fields)
+                  val accepted = filtered.filter(_.record.nonEmpty)
+                  val deduplicated = _deduplicate(
+                    accepted,
+                    rule.deduplicate_fields
+                  )
+                  val selected =
+                    _window(deduplicated, request.offset, request.limit)
                   ExtractRecordsResult(
-                    _window(deduplicated, request.offset, request.limit),
+                    selected.flatMap(_.record),
                     diagnostics,
+                    selected.zipWithIndex.flatMap { case (extracted, index) =>
+                      extracted.provenance.map(_.toRecord(index))
+                    },
                     rule.name,
                     rule.version
                   )
@@ -384,8 +393,55 @@ private[scraper] object DomExtraction {
 
   private final case class ExtractedRecord(
       record: Option[Record],
+      provenance: Vector[FieldProvenance],
       diagnostics: Vector[ScrapeDiagnostic]
   )
+
+  private final case class SelectedFieldValue(
+      rawvalue: Any,
+      value: Any,
+      source: FieldSourceRule,
+      i18nprofile: Option[String],
+      locale: Option[Locale],
+      i18ntransforms: Vector[String]
+  )
+
+  private final case class DisplayNormalization(
+      value: Any,
+      profile: Option[String],
+      locale: Option[Locale],
+      transforms: Vector[String]
+  )
+
+  private final case class FieldProvenance(
+      fieldname: String,
+      selected: SelectedFieldValue,
+      normalizedvalue: Option[Any],
+      normalizers: Vector[NormalizationRule]
+  ) {
+    def toRecord(recordindex: Int): Record = {
+      val source = selected.source
+      val fields = Vector[(String, Any)](
+        "record_index" -> recordindex,
+        "field_name" -> fieldname,
+        "source_kind" -> source.source.value,
+        "raw_value" -> selected.rawvalue,
+        "normalizers" -> normalizers.map(x => _normalization_kind(x))
+      ) ++
+        normalizedvalue.toVector.map("normalized_value" -> _) ++
+        source.selector.toVector.map("selector" -> _) ++
+        source.attribute_name.toVector.map("attribute_name" -> _) ++
+        source.reference_field.toVector.map("reference_field" -> _) ++
+        selected.i18nprofile.toVector.map("i18n_profile" -> _) ++
+        selected.locale.toVector.map(x => "locale" -> x.toLanguageTag) ++
+        Option
+          .when(selected.i18ntransforms.nonEmpty)(
+            "i18n_transforms" -> selected.i18ntransforms
+          )
+          .toVector
+      Record.dataAuto(fields*)
+    }
+  }
 
   private def _extract_record(
       document: Document,
@@ -393,12 +449,16 @@ private[scraper] object DomExtraction {
       baseurl: Option[String],
       fields: Vector[ExtractionFieldRule]
   )(using ExecutionContext, ExtractRecordsContext): Consequence[ExtractedRecord] = {
-    val initial =
-      (Vector.empty[(String, Any)], Vector.empty[ScrapeDiagnostic], false)
+    val initial = (
+      Vector.empty[(String, Any)],
+      Vector.empty[FieldProvenance],
+      Vector.empty[ScrapeDiagnostic],
+      false
+    )
     fields
       .foldLeft(Consequence.success(initial)) { (result, field) =>
         result.flatMap {
-          case (current, currentdiagnostics, currentrejected) =>
+          case (current, currentprovenance, currentdiagnostics, currentrejected) =>
             val currentrecord = Record.dataAuto(current*)
             _first_field_value(
               document,
@@ -406,29 +466,54 @@ private[scraper] object DomExtraction {
               baseurl,
               currentrecord,
               field.candidates
-            ).flatMap(_apply_normalizers(_, field.normalizers)).map {
-              case Some(value) =>
+            ).flatMap { selected =>
+              _apply_normalizers(selected.map(_.value), field.normalizers).map(
+                selected -> _
+              )
+            }.map {
+              case (selected, Some(value)) =>
+                val provenance = selected.map(
+                  FieldProvenance(field.name, _, Some(value), field.normalizers)
+                )
                 (
                   current :+ (field.name -> value),
+                  currentprovenance ++ provenance,
                   currentdiagnostics,
                   currentrejected
                 )
-              case None if field.required.contains(true) =>
+              case (selected, None) if field.required.contains(true) =>
                 val diagnostic = ScrapeDiagnostic(
                   "no_match",
                   s"Required field has no value: ${field.name}",
                   Some(field.name),
                   None
                 )
-                (current, currentdiagnostics :+ diagnostic, true)
-              case None =>
-                (current, currentdiagnostics, currentrejected)
+                val provenance = selected.map(
+                  FieldProvenance(field.name, _, None, field.normalizers)
+                )
+                (
+                  current,
+                  currentprovenance ++ provenance,
+                  currentdiagnostics :+ diagnostic,
+                  true
+                )
+              case (selected, None) =>
+                val provenance = selected.map(
+                  FieldProvenance(field.name, _, None, field.normalizers)
+                )
+                (
+                  current,
+                  currentprovenance ++ provenance,
+                  currentdiagnostics,
+                  currentrejected
+                )
             }
         }
       }
-      .map { case (values, diagnostics, rejected) =>
+      .map { case (values, provenance, diagnostics, rejected) =>
         ExtractedRecord(
           if (rejected) None else Some(Record.dataAuto(values*)),
+          provenance,
           diagnostics
         )
       }
@@ -440,8 +525,11 @@ private[scraper] object DomExtraction {
       baseurl: Option[String],
       current: Record,
       sources: Vector[FieldSourceRule]
-  )(using ExecutionContext, ExtractRecordsContext): Consequence[Option[Any]] =
-    sources.foldLeft(Consequence.success(Option.empty[Any])) {
+  )(using
+      ExecutionContext,
+      ExtractRecordsContext
+  ): Consequence[Option[SelectedFieldValue]] =
+    sources.foldLeft(Consequence.success(Option.empty[SelectedFieldValue])) {
       (result, source) =>
         result.flatMap {
           case value @ Some(_) => Consequence.success(value)
@@ -525,8 +613,11 @@ private[scraper] object DomExtraction {
       baseurl: Option[String],
       current: Record,
       source: FieldSourceRule
-  )(using ExecutionContext, ExtractRecordsContext): Consequence[Option[Any]] = {
-    val result: Consequence[Option[Any]] = source.source match {
+  )(using
+      ExecutionContext,
+      ExtractRecordsContext
+  ): Consequence[Option[SelectedFieldValue]] = {
+    val rawresult: Consequence[Option[Any]] = source.source match {
       case FieldSourceKind.page_title =>
         Consequence.success(_bounded_values(Vector(document.title()), Some(1), None))
       case FieldSourceKind.constant_value =>
@@ -564,11 +655,28 @@ private[scraper] object DomExtraction {
           _bounded_values(values, Some(1), None)
         }
     }
-    if (_is_display_text_source(source.source))
-      result.flatMap(_.traverse(_normalize_display_text))
-    else
-      result
+    rawresult.flatMap(_.traverse(_selected_field_value(_, source)))
   }
+
+  private def _selected_field_value(
+      rawvalue: Any,
+      source: FieldSourceRule
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[SelectedFieldValue] =
+    if (_is_display_text_source(source.source))
+      _normalize_display_value(rawvalue).map { normalized =>
+        SelectedFieldValue(
+          rawvalue,
+          normalized.value,
+          source,
+          normalized.profile,
+          normalized.locale,
+          normalized.transforms
+        )
+      }
+    else
+      Consequence.success(
+        SelectedFieldValue(rawvalue, rawvalue, source, None, None, Vector.empty)
+      )
 
   private def _is_display_text_source(source: FieldSourceKind): Boolean =
     source match {
@@ -578,23 +686,50 @@ private[scraper] object DomExtraction {
     }
 
   private def _normalization_request(
-      text: String
+      text: String,
+      collectprovenance: Boolean = false
   )(using context: ExtractRecordsContext): TextNormalizationRequest =
-    TextNormalizationRequest(text, locale = context.locale)
+    TextNormalizationRequest(
+      text,
+      locale = context.locale,
+      collectProvenance = collectprovenance
+    )
 
   private def _normalize_display_text(
       value: Any
   )(using ExecutionContext, ExtractRecordsContext): Consequence[Any] =
+    _normalize_display_value(value).map(_.value)
+
+  private def _normalize_display_value(
+      value: Any
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[DisplayNormalization] =
     value match {
       case text: String =>
         TextNormalizer
-          .normalize(_normalization_request(text))
-          .map(_.text)
+          .normalize(_normalization_request(text, collectprovenance = true))
+          .map(_display_normalization)
       case values: Vector[?] =>
-        values.traverse(_normalize_display_text)
+        values.traverse(_normalize_display_value).map { normalized =>
+          DisplayNormalization(
+            normalized.map(_.value),
+            normalized.flatMap(_.profile).headOption,
+            normalized.flatMap(_.locale).headOption,
+            normalized.flatMap(_.transforms).distinct
+          )
+        }
       case other =>
-        Consequence.success(other)
+        Consequence.success(DisplayNormalization(other, None, None, Vector.empty))
     }
+
+  private def _display_normalization(
+      result: TextNormalizationResult
+  ): DisplayNormalization =
+    DisplayNormalization(
+      result.text,
+      Some(result.profile),
+      Some(result.locale),
+      result.transforms
+    )
 
   private def _apply_normalizers(
       value: Option[Any],
@@ -861,11 +996,11 @@ private[scraper] object DomExtraction {
       filters: Vector[RecordFilterRule]
   )(using ExecutionContext, ExtractRecordsContext): Consequence[Vector[ExtractedRecord]] =
     records.traverse {
-      case rejected @ ExtractedRecord(None, _) => Consequence.success(rejected)
-      case extracted @ ExtractedRecord(Some(record), diagnostics) =>
+      case rejected @ ExtractedRecord(None, _, _) => Consequence.success(rejected)
+      case extracted @ ExtractedRecord(Some(record), provenance, diagnostics) =>
         _first_filter_rejection(record, filters).map {
           case Some(diagnostic) =>
-            ExtractedRecord(None, diagnostics :+ diagnostic)
+            ExtractedRecord(None, provenance, diagnostics :+ diagnostic)
           case None => extracted
         }
     }
@@ -1263,19 +1398,24 @@ private[scraper] object DomExtraction {
     limit.getOrElse(_default_limit).max(0).min(_maximum_limit)
 
   private def _deduplicate(
-      records: Vector[Record],
+      records: Vector[ExtractedRecord],
       fields: Vector[String]
-  ): Vector[Record] =
+  ): Vector[ExtractedRecord] =
     if (fields.isEmpty)
       records
     else
       records
-        .foldLeft((Vector.empty[Record], Set.empty[Vector[String]])) {
-          case ((result, seen), record) =>
-            val key = fields
-              .map(field => record.getAny(field).map(_.toString).getOrElse(""))
-            if (seen.contains(key)) (result, seen)
-            else (result :+ record, seen + key)
+        .foldLeft((Vector.empty[ExtractedRecord], Set.empty[Vector[String]])) {
+          case ((result, seen), extracted) =>
+            extracted.record match {
+              case Some(record) =>
+                val key = fields.map(field =>
+                  record.getAny(field).map(_.toString).getOrElse("")
+                )
+                if (seen.contains(key)) (result, seen)
+                else (result :+ extracted, seen + key)
+              case None => (result, seen)
+            }
         }
         ._1
 }

@@ -179,13 +179,38 @@ NormalizationRule
 ExtractRecordsResult extends OperationResult
   records: record *
   diagnostics: ScrapeDiagnostic *
+  field_provenance: record *
   effective_rule_name: ExtractionRuleName ?
   effective_rule_version: ExtractionRuleVersion ?
 ```
 
 Rule parameters are typed name/value pairs rather than unstructured maps.
-Normalization follows the layered contract defined below. Detailed field
-validation belongs to executable contract specs.
+Each sensitive `field_provenance` record describes one field in one returned
+record with this stable baseline shape:
+
+```text
+record_index: int
+field_name: string
+source_kind: string
+selector: string ?
+attribute_name: string ?
+reference_field: string ?
+raw_value: any
+normalized_value: any ?
+normalizers: string *
+i18n_profile: string ?
+locale: string ?
+i18n_transforms: string *
+```
+
+`raw_value` is the selected and bounded DOM value after HTML text compaction
+but before CNCF I18N and scraper normalizers. `normalized_value` is the final
+field value placed in the returned record. Provenance is emitted only for
+records surviving required-field rejection, configured filters, deduplication,
+offset, and limit; `record_index` therefore indexes the returned `records`
+vector. Rejected-record provenance and complete linked-detail merge behavior
+remain staged work. Normalization follows the layered contract defined below;
+detailed field validation belongs to executable contract specs.
 
 ### Layered Normalization
 

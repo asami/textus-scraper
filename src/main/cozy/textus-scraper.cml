@@ -580,6 +580,7 @@ OperationResult
 |------------------------+-----------------------+--------------+-----------------|
 | records                | record                | *            | sensitive       |
 | diagnostics            | ScrapeDiagnostic      | *            |                 |
+| field_provenance       | record                | *            | sensitive       |
 | effective_rule_name    | ExtractionRuleName    | ?            |                 |
 | effective_rule_version | ExtractionRuleVersion | ?            |                 |
 
