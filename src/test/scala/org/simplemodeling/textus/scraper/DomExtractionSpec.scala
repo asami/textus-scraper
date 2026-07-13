@@ -111,6 +111,27 @@ final class DomExtractionSpec
       result.elements.map(_.getString("title")) shouldBe Vector(Some("次回企画展"))
     }
 
+    "report a stable diagnostic when a selector matches no elements" in {
+      Given("museum HTML without an element matching the requested selector")
+      val request = SelectDomElementsRequest(
+        _museum_html,
+        Some("https://museum.example/exhibitions/"),
+        "article.notice",
+        Vector.empty,
+        None,
+        None
+      )
+
+      When("SelectDomElements evaluates the unmatched selector")
+      val result = _success(DomExtraction.selectDomElements(request))
+
+      Then("the empty result carries the stable no_match diagnostic kind")
+      result.elements shouldBe empty
+      result.diagnostics should have size 1
+      result.diagnostics.head.kind shouldBe "no_match"
+      result.diagnostics.head.selector shouldBe Some("article.notice")
+    }
+
     "support the bounded projection vocabulary without leaking DOM types" in {
       Given(
         "HTML containing attributes, nested markup, sibling sections, and JSON-LD"
@@ -435,6 +456,7 @@ final class DomExtractionSpec
       Then("the useful title remains and the empty required record is rejected")
       result.records.flatMap(_.getString("title")) shouldBe Vector("光と色")
       result.diagnostics should have size 1
+      result.diagnostics.head.kind shouldBe "field_missing"
       result.diagnostics.head.message should include("Required field")
     }
 
@@ -1052,7 +1074,7 @@ final class DomExtractionSpec
       Then("the canonical match is excluded and a field diagnostic remains")
       result.records.flatMap(_.getString("title")) shouldBe Vector("光と色")
       result.diagnostics should have size 1
-      result.diagnostics.head.kind shouldBe "rejected"
+      result.diagnostics.head.kind shouldBe "record_rejected"
       result.diagnostics.head.field_name shouldBe Some("title")
     }
 
@@ -1102,7 +1124,10 @@ final class DomExtractionSpec
         "🌟光",
         "光と色"
       )
-      result.diagnostics.map(_.kind) shouldBe Vector("rejected", "rejected")
+      result.diagnostics.map(_.kind) shouldBe Vector(
+        "record_rejected",
+        "record_rejected"
+      )
       collectionresult shouldBe None
       missingresult.map(_.field_name) shouldBe Some(Some("title"))
     }

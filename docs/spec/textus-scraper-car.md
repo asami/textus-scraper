@@ -212,6 +212,16 @@ vector. Rejected-record provenance and complete linked-detail merge behavior
 remain staged work. Normalization follows the layered contract defined below;
 detailed field validation belongs to executable contract specs.
 
+The baseline extraction diagnostic kinds are stable machine-facing values:
+
+- `no_match`: a record selector or low-level selector matched no elements;
+- `field_missing`: a required field had no selected or normalized value;
+- `record_rejected`: a configured record filter excluded the record.
+
+Invalid rules, selectors, and normalizers fail the operation through
+`Consequence` rather than being downgraded to result diagnostics. Network,
+render, linked-detail, and limit diagnostics remain staged work.
+
 ### Layered Normalization
 
 Normalization executes in this order:

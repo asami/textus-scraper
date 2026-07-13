@@ -483,7 +483,7 @@ private[scraper] object DomExtraction {
                 )
               case (selected, None) if field.required.contains(true) =>
                 val diagnostic = ScrapeDiagnostic(
-                  "no_match",
+                  "field_missing",
                   s"Required field has no value: ${field.name}",
                   Some(field.name),
                   None
@@ -1041,7 +1041,7 @@ private[scraper] object DomExtraction {
           }
           Option.when(rejected) {
             ScrapeDiagnostic(
-              "rejected",
+              "record_rejected",
               s"Record rejected by $kind filter",
               Some(fieldname),
               None
@@ -1058,7 +1058,7 @@ private[scraper] object DomExtraction {
             else matched
           Option.when(rejected) {
             ScrapeDiagnostic(
-              "rejected",
+              "record_rejected",
               s"Record rejected by $kind filter",
               Some(fieldname),
               None
@@ -1075,7 +1075,7 @@ private[scraper] object DomExtraction {
             else matched
           Option.when(rejected) {
             ScrapeDiagnostic(
-              "rejected",
+              "record_rejected",
               s"Record rejected by $kind filter",
               Some(fieldname),
               None
@@ -1092,7 +1092,7 @@ private[scraper] object DomExtraction {
           }
           Option.when(!matched) {
             ScrapeDiagnostic(
-              "rejected",
+              "record_rejected",
               "Record rejected by include_length filter",
               Some(fieldname),
               None
