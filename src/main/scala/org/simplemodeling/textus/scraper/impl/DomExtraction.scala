@@ -191,12 +191,11 @@ private[scraper] object DomExtraction {
       filter: RecordFilterRule
   )(using ExecutionContext): Consequence[Unit] =
     _filter_kind(filter) match {
-      case kind @ ("exclude_exact" | "exclude_prefix" | "include_prefix")
-          if filter.parameters.isEmpty =>
+      case kind @ ("exclude_exact" | "exclude_prefix" | "include_prefix") =>
         (_filter_field_name(filter), filter.value) match {
           case (Some(_), Some(_)) =>
-            _canonical_filter_value(filter).flatMap { value =>
-              if (value.nonEmpty) Consequence.unit
+            _canonical_filter_values(filter).flatMap { values =>
+              if (values.forall(_.nonEmpty)) Consequence.unit
               else
                 Consequence.resourceInvalid(
                   s"$kind requires a non-empty canonical value"
@@ -207,33 +206,23 @@ private[scraper] object DomExtraction {
               s"$kind requires non-empty field_name and value"
             )
         }
-      case kind @ ("include_url_host" | "exclude_url_host")
-          if filter.parameters.isEmpty =>
+      case kind @ ("include_url_host" | "exclude_url_host") =>
         (_filter_field_name(filter), filter.value) match {
-          case (Some(_), Some(_)) => _canonical_filter_host(filter).map(_ => ())
+          case (Some(_), Some(_)) => _canonical_filter_hosts(filter).map(_ => ())
           case _ =>
             Consequence.resourceInvalid(
               s"$kind requires non-empty field_name and value"
             )
         }
-      case kind @ ("include_url_path_prefix" | "exclude_url_path_prefix")
-          if filter.parameters.isEmpty =>
+      case kind @ ("include_url_path_prefix" | "exclude_url_path_prefix") =>
         (_filter_field_name(filter), filter.value) match {
           case (Some(_), Some(_)) =>
-            _canonical_filter_path_prefix(filter).map(_ => ())
+            _canonical_filter_path_prefixes(filter).map(_ => ())
           case _ =>
             Consequence.resourceInvalid(
               s"$kind requires non-empty field_name and value"
             )
         }
-      case kind @ (
-            "exclude_exact" | "exclude_prefix" | "include_prefix" |
-            "include_url_host" | "exclude_url_host" |
-            "include_url_path_prefix" | "exclude_url_path_prefix"
-          ) =>
-        Consequence.resourceInvalid(
-          s"$kind accepts no parameters"
-        )
       case other =>
         Consequence.resourceInvalid(s"Unsupported record filter kind: $other")
     }
@@ -597,11 +586,11 @@ private[scraper] object DomExtraction {
       case kind @ ("exclude_exact" | "exclude_prefix" | "include_prefix") =>
         val fieldname = _filter_field_name(filter).get
         val actual = _filter_values(record, fieldname)
-        _canonical_filter_value(filter).map { expected =>
+        _canonical_filter_values(filter).map { expected =>
           val rejected = kind match {
-            case "exclude_exact" => actual.contains(expected)
-            case "exclude_prefix" => actual.exists(_.startsWith(expected))
-            case "include_prefix" => !actual.exists(_.startsWith(expected))
+            case "exclude_exact" => actual.exists(expected.contains)
+            case "exclude_prefix" => _has_prefix_match(actual, expected)
+            case "include_prefix" => !_has_prefix_match(actual, expected)
           }
           Option.when(rejected) {
             ScrapeDiagnostic(
@@ -615,8 +604,8 @@ private[scraper] object DomExtraction {
       case kind @ ("include_url_host" | "exclude_url_host") =>
         val fieldname = _filter_field_name(filter).get
         val actual = _filter_values(record, fieldname).flatMap(_url_host)
-        _canonical_filter_host(filter).map { expected =>
-          val matched = actual.contains(expected)
+        _canonical_filter_hosts(filter).map { expected =>
+          val matched = actual.exists(expected.contains)
           val rejected =
             if (kind == "include_url_host") !matched
             else matched
@@ -632,8 +621,8 @@ private[scraper] object DomExtraction {
       case kind @ ("include_url_path_prefix" | "exclude_url_path_prefix") =>
         val fieldname = _filter_field_name(filter).get
         val actual = _filter_values(record, fieldname).flatMap(_url_raw_path)
-        _canonical_filter_path_prefix(filter).map { expected =>
-          val matched = actual.exists(_.startsWith(expected))
+        _canonical_filter_path_prefixes(filter).map { expected =>
+          val matched = _has_prefix_match(actual, expected)
           val rejected =
             if (kind == "include_url_path_prefix") !matched
             else matched
@@ -650,6 +639,12 @@ private[scraper] object DomExtraction {
         Consequence.resourceInvalid(s"Unsupported record filter kind: $other")
     }
 
+  private def _has_prefix_match(
+      actual: Vector[String],
+      expected: Vector[String]
+  ): Boolean =
+    actual.exists(value => expected.exists(value.startsWith))
+
   private def _filter_values(record: Record, fieldname: String): Vector[String] =
     record
       .getVector(fieldname)
@@ -662,28 +657,61 @@ private[scraper] object DomExtraction {
   private def _filter_field_name(filter: RecordFilterRule): Option[String] =
     filter.field_name.map(_.trim).filter(_.nonEmpty)
 
-  private def _canonical_filter_value(
+  private def _filter_rule_values(
       filter: RecordFilterRule
-  )(using ExecutionContext): Consequence[String] =
-    TextNormalizer
-      .normalize(TextNormalizationRequest(filter.value.get))
-      .map(_.text)
+  ): Consequence[Vector[String]] = {
+    val invalidnames = filter.parameters.filterNot(_.name == "value")
+    val values = filter.value.toVector ++ filter.parameters.map(_.value)
+    if (invalidnames.nonEmpty)
+      Consequence.resourceInvalid(
+        s"${_filter_kind(filter)} accepts only value parameters"
+      )
+    else if (values.exists(_.trim.isEmpty))
+      Consequence.resourceInvalid(
+        s"${_filter_kind(filter)} requires non-empty parameter values"
+      )
+    else
+      Consequence.success(values)
+  }
 
-  private def _canonical_filter_host(
+  private def _canonical_filter_values(
       filter: RecordFilterRule
-  ): Consequence[String] =
-    _canonical_host(filter.value.get) match {
-      case Some(host) => Consequence.success(host)
-      case None =>
-        Consequence.resourceInvalid(
-          s"${_filter_kind(filter)} requires a DNS host without scheme, port, path, or query"
-        )
-    }
+  )(using ExecutionContext): Consequence[Vector[String]] =
+    _filter_rule_values(filter).flatMap(
+      _.traverse(value =>
+        TextNormalizer
+          .normalize(TextNormalizationRequest(value))
+          .map(_.text)
+      )
+    )
+
+  private def _canonical_filter_hosts(
+      filter: RecordFilterRule
+  ): Consequence[Vector[String]] =
+    _filter_rule_values(filter).flatMap(
+      _.traverse { value =>
+        _canonical_host(value) match {
+          case Some(host) => Consequence.success(host)
+          case None =>
+            Consequence.resourceInvalid(
+              s"${_filter_kind(filter)} requires a DNS host without scheme, port, path, or query"
+            )
+        }
+      }
+    )
+
+  private def _canonical_filter_path_prefixes(
+      filter: RecordFilterRule
+  ): Consequence[Vector[String]] =
+    _filter_rule_values(filter).flatMap(
+      _.traverse(value => _canonical_filter_path_prefix(filter, value))
+    )
 
   private def _canonical_filter_path_prefix(
-      filter: RecordFilterRule
+      filter: RecordFilterRule,
+      value: String
   ): Consequence[String] = {
-    val candidate = filter.value.get.trim
+    val candidate = value.trim
     try {
       val uri = URI.create(candidate)
       if (

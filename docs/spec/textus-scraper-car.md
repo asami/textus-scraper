@@ -230,8 +230,9 @@ and date-range normalizers remain outside this initial vocabulary.
 
 The first stable record-filter vocabulary is `exclude_exact`,
 `exclude_prefix`, and `include_prefix`. All require a non-empty `field_name` and
-`value`, accept no parameters, and run after field normalization but before
-deduplication and result paging. The filter value is canonicalized with CNCF
+primary `value`, and run after field normalization but before deduplication and
+result paging. Repeated `value` parameters add ordered alternatives; any other
+parameter name is invalid. Text filter values are canonicalized with CNCF
 `display-safe-v1` using the effective execution locale. An exact canonical
 match or literal canonical prefix match removes a record for exclusion rules.
 An inclusion rule removes records whose field is absent or does not start with
@@ -246,16 +247,16 @@ The initial URL-specific vocabulary is `include_url_host` and
 or query. Comparison uses an IDN ASCII, case-insensitive, trailing-dot-free
 canonical host and requires an exact host match; subdomains do not match their
 parent automatically. Inclusion rejects absent, invalid, or nonmatching URL
-fields. Exclusion rejects when any URL field has the configured host. URL path,
-multiple-host composition, regex, length, and date-range filters remain later
-vocabulary.
+fields. Exclusion rejects when any URL field has a configured host. Repeated
+`value` parameters provide additional accepted or rejected hosts. URL path,
+regex, length, and date-range filters remain later vocabulary.
 
 `include_url_path_prefix` and `exclude_url_path_prefix` compare an absolute URL
 field's raw path with one literal prefix. The rule value must start with `/` and
 must not contain a scheme, authority, query, or fragment. Host and query values
 do not participate in the comparison. Percent-encoding equivalence,
-path-segment boundaries, multiple-prefix composition, regex, length, and
-date-range filters remain later vocabulary.
+path-segment boundaries, regex, length, and date-range filters remain later
+vocabulary. Repeated `value` parameters provide additional path prefixes.
 
 ### Rule Resolution and Precedence
 

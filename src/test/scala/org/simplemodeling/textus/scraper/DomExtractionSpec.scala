@@ -492,6 +492,28 @@ final class DomExtractionSpec
           )
         )
       )
+      val invalidparameterrule = _title_rule(
+        Vector.empty,
+        Vector(
+          RecordFilterRule(
+            "exclude_prefix",
+            Some("title"),
+            Some("Notice"),
+            Vector(RuleParameter("mode", "ignored"))
+          )
+        )
+      )
+      val blankparameterrule = _title_rule(
+        Vector.empty,
+        Vector(
+          RecordFilterRule(
+            "exclude_prefix",
+            Some("title"),
+            Some("Notice"),
+            Vector(RuleParameter("value", "   "))
+          )
+        )
+      )
       val malformedrequest = ExtractRecordsRequest(
         "<article><p>title is absent</p></article>",
         None,
@@ -514,6 +536,12 @@ final class DomExtractionSpec
       )
       val invalidpathresult = DomExtraction.extractRecords(
         malformedrequest.copy(inline_rule = Some(invalidpathrule))
+      )
+      val invalidparameterresult = DomExtraction.extractRecords(
+        malformedrequest.copy(inline_rule = Some(invalidparameterrule))
+      )
+      val blankparameterresult = DomExtraction.extractRecords(
+        malformedrequest.copy(inline_rule = Some(blankparameterrule))
       )
 
       Then("all filter definitions fail independently of source data")
@@ -542,6 +570,16 @@ final class DomExtractionSpec
         .asInstanceOf[Consequence.Failure[_]]
         .conclusion
         .display should include("requires a raw path prefix")
+      invalidparameterresult shouldBe a[Consequence.Failure[_]]
+      invalidparameterresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("accepts only value parameters")
+      blankparameterresult shouldBe a[Consequence.Failure[_]]
+      blankparameterresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("requires non-empty parameter values")
     }
 
     "exclude records by a literal normalized field prefix" in {
@@ -759,6 +797,44 @@ final class DomExtractionSpec
       nonmatchingresult.map(_.message) should contain(
         "Record rejected by include_url_path_prefix filter"
       )
+    }
+
+    "compose repeated filter values as ordered alternatives" in {
+      Given("text, host, and path rules whose second value is the matching alternative")
+      val textfilter = RecordFilterRule(
+        "include_prefix",
+        Some("title"),
+        Some("Archive:"),
+        Vector(RuleParameter("value", "Exhibition:"))
+      )
+      val hostfilter = RecordFilterRule(
+        "exclude_url_host",
+        Some("source_url"),
+        Some("archive.example"),
+        Vector(RuleParameter("value", "museum.example"))
+      )
+      val pathfilter = RecordFilterRule(
+        "include_url_path_prefix",
+        Some("source_url"),
+        Some("/archive/"),
+        Vector(RuleParameter("value", "/exhibitions/"))
+      )
+      val title = Record.data("title" -> "Exhibition: Light")
+      val source = Record.data(
+        "source_url" -> "https://museum.example/exhibitions/light"
+      )
+
+      When("the record filters evaluate their primary and repeated values")
+      val textresult = _success(DomExtraction.filterRejection(title, textfilter))
+      val hostresult = _success(DomExtraction.filterRejection(source, hostfilter))
+      val pathresult = _success(DomExtraction.filterRejection(source, pathfilter))
+
+      Then("each family applies OR semantics in declaration order")
+      textresult shouldBe None
+      hostresult.map(_.message) should contain(
+        "Record rejected by exclude_url_host filter"
+      )
+      pathresult shouldBe None
     }
 
     "reject ambiguous rule sources before parsing HTML" in {
