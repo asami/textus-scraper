@@ -84,10 +84,11 @@ keep an independent parser or normalization path.
 The CML types and executable contract specs for `SelectDomElements` and
 `ExtractRecords` are part of the current CAR. The initial `ExtractRecords`
 implementation supports inline rules, selector fallback/union, required field
-selection, text/attribute/resolved-URL sources, and generic deduplication.
-Named rule resolution, normalization pipelines, filters, linked-detail merge,
-and complete provenance remain staged implementation work and must fail
-explicitly rather than silently changing the requested rule.
+selection, text/attribute/resolved-URL sources, generic deduplication, the
+documented initial normalization vocabulary, and the documented initial record
+filters. Named rule resolution, the remaining normalization/filter vocabulary,
+linked-detail merge, and complete provenance remain staged implementation work
+and must fail explicitly rather than silently changing the requested rule.
 
 ### Record Wire Model
 
@@ -227,14 +228,15 @@ rule failure. If normalization removes a required field value, the record is
 rejected through the existing required-field diagnostic. Regex, alias, date,
 and date-range normalizers remain outside this initial vocabulary.
 
-The first stable record-filter vocabulary is `exclude_exact`. It requires a
-non-empty `field_name` and `value`, accepts no parameters, and runs after field
-normalization but before deduplication and result paging. The filter value is
-canonicalized with CNCF `display-safe-v1` using the effective execution locale.
-An exact canonical match removes the record and emits a `rejected` diagnostic
-for the field without copying its value into the diagnostic message. Invalid or
-unknown filter definitions fail before DOM record extraction. Regex, URL,
-length, and date-range filters remain later vocabulary.
+The first stable record-filter vocabulary is `exclude_exact` and
+`exclude_prefix`. Both require a non-empty `field_name` and `value`, accept no
+parameters, and run after field normalization but before deduplication and
+result paging. The filter value is canonicalized with CNCF `display-safe-v1`
+using the effective execution locale. An exact canonical match or literal
+canonical prefix match removes the record and emits a `rejected` diagnostic for
+the field without copying its value into the diagnostic message. Invalid or
+unknown filter definitions fail before DOM record extraction. Regex,
+host/path-aware URL, length, and date-range filters remain later vocabulary.
 
 ### Rule Resolution and Precedence
 

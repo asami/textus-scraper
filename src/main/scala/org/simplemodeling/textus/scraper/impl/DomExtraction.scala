@@ -191,24 +191,25 @@ private[scraper] object DomExtraction {
       filter: RecordFilterRule
   )(using ExecutionContext): Consequence[Unit] =
     _filter_kind(filter) match {
-      case "exclude_exact" if filter.parameters.isEmpty =>
+      case kind @ ("exclude_exact" | "exclude_prefix")
+          if filter.parameters.isEmpty =>
         (_filter_field_name(filter), filter.value) match {
           case (Some(_), Some(_)) =>
             _canonical_filter_value(filter).flatMap { value =>
               if (value.nonEmpty) Consequence.unit
               else
                 Consequence.resourceInvalid(
-                  "exclude_exact requires a non-empty canonical value"
+                  s"$kind requires a non-empty canonical value"
                 )
             }
           case _ =>
             Consequence.resourceInvalid(
-              "exclude_exact requires non-empty field_name and value"
+              s"$kind requires non-empty field_name and value"
             )
         }
-      case "exclude_exact" =>
+      case kind @ ("exclude_exact" | "exclude_prefix") =>
         Consequence.resourceInvalid(
-          "exclude_exact accepts no parameters"
+          s"$kind accepts no parameters"
         )
       case other =>
         Consequence.resourceInvalid(s"Unsupported record filter kind: $other")
@@ -570,14 +571,18 @@ private[scraper] object DomExtraction {
       filter: RecordFilterRule
   )(using ExecutionContext): Consequence[Option[ScrapeDiagnostic]] =
     _filter_kind(filter) match {
-      case "exclude_exact" =>
+      case kind @ ("exclude_exact" | "exclude_prefix") =>
         val fieldname = _filter_field_name(filter).get
         val actual = record.getAny(fieldname).map(_.toString)
         _canonical_filter_value(filter).map { expected =>
-          actual.filter(_ == expected).map { _ =>
+          val rejected = kind match {
+            case "exclude_exact" => actual.contains(expected)
+            case "exclude_prefix" => actual.exists(_.startsWith(expected))
+          }
+          Option.when(rejected) {
             ScrapeDiagnostic(
               "rejected",
-              "Record rejected by exclude_exact filter",
+              s"Record rejected by $kind filter",
               Some(fieldname),
               None
             )

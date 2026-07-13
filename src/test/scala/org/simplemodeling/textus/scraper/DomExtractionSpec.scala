@@ -505,6 +505,63 @@ final class DomExtractionSpec
         .display should include("Unsupported record filter kind")
     }
 
+    "exclude records by a literal normalized field prefix" in {
+      Given("resolved source URLs containing one notice path and one exhibition path")
+      val rule = ExtractionRule(
+        None,
+        None,
+        Vector("article"),
+        RecordSelectorPolicy.first_non_empty,
+        Vector(
+          ExtractionFieldRule(
+            "source_url",
+            Some(true),
+            Vector(
+              FieldSourceRule(
+                FieldSourceKind.resolved_url,
+                Some("a"),
+                Some("href"),
+                None,
+                None,
+                Vector.empty
+              )
+            ),
+            Vector.empty
+          )
+        ),
+        Vector(
+          RecordFilterRule(
+            "exclude_prefix",
+            Some("source_url"),
+            Some("https://museum.example/news/"),
+            Vector.empty
+          )
+        ),
+        Vector.empty
+      )
+      val request = ExtractRecordsRequest(
+        """<article><a href="/news/notice">Notice</a></article>
+          |<article><a href="/exhibitions/light">Exhibition</a></article>""".stripMargin,
+        Some("https://museum.example/"),
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords applies the prefix filter to resolved URLs")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("the notice URL is rejected without altering the accepted URL")
+      result.records.flatMap(_.getString("source_url")) shouldBe Vector(
+        "https://museum.example/exhibitions/light"
+      )
+      result.diagnostics should have size 1
+      result.diagnostics.head.message should include("exclude_prefix")
+    }
+
     "reject ambiguous rule sources before parsing HTML" in {
       Given("a request that supplies both an inline and named rule")
       val rule = ExtractionRule(

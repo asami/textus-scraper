@@ -56,10 +56,10 @@ Extracts generic CNCF `Record` values through a typed inline rule. The current
 baseline supports record selector fallback/union, required fields, ordered
 field sources, resolved URLs, deduplication, CNCF `display-safe-v1`, ordered
 `remove_stop_words`, and `empty_to_null`. Stop words use repeated `value`
-parameters. The `exclude_exact` record filter rejects a normalized exact field
-value and retains a rejection diagnostic. Named rules, other normalizers,
-other filters, and linked-detail merge are not yet available and fail
-explicitly.
+parameters. The `exclude_exact` and `exclude_prefix` record filters reject a
+normalized exact field value or literal prefix and retain a rejection
+diagnostic. Named rules, other normalizers, other filters, and linked-detail
+merge are not yet available and fail explicitly.
 
 ### ExtractEvents
 
