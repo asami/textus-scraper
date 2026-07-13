@@ -278,6 +278,14 @@ do not participate in the comparison. Percent-encoding equivalence,
 path-segment boundaries, regex, length, and date-range filters remain later
 vocabulary. Repeated `value` parameters provide additional path prefixes.
 
+`include_length` retains a record when at least one value of its required
+`field_name` has a Unicode code-point length within the configured inclusive
+range. It accepts one optional non-negative integer `min` parameter and one
+optional non-negative integer `max` parameter, requires at least one bound, and
+requires `min <= max` when both are present. It does not accept the filter's
+primary `value`. A missing field or a field with no in-range value is rejected
+with the standard field-scoped diagnostic.
+
 ### Rule Resolution and Precedence
 
 `ExtractRecordsRequest` selects exactly one rule source:

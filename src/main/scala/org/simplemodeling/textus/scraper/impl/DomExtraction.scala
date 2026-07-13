@@ -232,6 +232,18 @@ private[scraper] object DomExtraction {
               s"$kind requires non-empty field_name and value"
             )
         }
+      case "include_length" =>
+        _filter_field_name(filter) match {
+          case Some(_) if filter.value.isEmpty => _length_bounds(filter).map(_ => ())
+          case Some(_) =>
+            Consequence.resourceInvalid(
+              "include_length accepts min and max parameters instead of value"
+            )
+          case None =>
+            Consequence.resourceInvalid(
+              "include_length requires non-empty field_name"
+            )
+        }
       case other =>
         Consequence.resourceInvalid(s"Unsupported record filter kind: $other")
     }
@@ -802,6 +814,23 @@ private[scraper] object DomExtraction {
             )
           }
         }
+      case "include_length" =>
+        val fieldname = _filter_field_name(filter).get
+        val actual = _filter_values(record, fieldname)
+        _length_bounds(filter).map { case (minimum, maximum) =>
+          val matched = actual.exists { value =>
+            val length = value.codePointCount(0, value.length)
+            minimum.forall(length >= _) && maximum.forall(length <= _)
+          }
+          Option.when(!matched) {
+            ScrapeDiagnostic(
+              "rejected",
+              "Record rejected by include_length filter",
+              Some(fieldname),
+              None
+            )
+          }
+        }
       case other =>
         Consequence.resourceInvalid(s"Unsupported record filter kind: $other")
     }
@@ -873,6 +902,56 @@ private[scraper] object DomExtraction {
     _filter_rule_values(filter).flatMap(
       _.traverse(value => _canonical_filter_path_prefix(filter, value))
     )
+
+  private def _length_bounds(
+      filter: RecordFilterRule
+  ): Consequence[(Option[Int], Option[Int])] = {
+    val invalidnames = filter.parameters.filterNot(x =>
+      x.name == "min" || x.name == "max"
+    )
+    val minimumvalues = filter.parameters.filter(_.name == "min").map(_.value)
+    val maximumvalues = filter.parameters.filter(_.name == "max").map(_.value)
+    if (invalidnames.nonEmpty)
+      Consequence.resourceInvalid(
+        "include_length accepts only min and max parameters"
+      )
+    else if (minimumvalues.size > 1 || maximumvalues.size > 1)
+      Consequence.resourceInvalid(
+        "include_length accepts at most one min and one max parameter"
+      )
+    else if (minimumvalues.isEmpty && maximumvalues.isEmpty)
+      Consequence.resourceInvalid(
+        "include_length requires a min or max parameter"
+      )
+    else
+      for {
+        minimum <- _length_bound("min", minimumvalues.headOption)
+        maximum <- _length_bound("max", maximumvalues.headOption)
+        result <-
+          if ((minimum, maximum).mapN(_ <= _).getOrElse(true))
+            Consequence.success(minimum -> maximum)
+          else
+            Consequence.resourceInvalid(
+              "include_length requires min to be less than or equal to max"
+            )
+      } yield result
+  }
+
+  private def _length_bound(
+      name: String,
+      value: Option[String]
+  ): Consequence[Option[Int]] =
+    value match {
+      case None => Consequence.success(None)
+      case Some(candidate) =>
+        candidate.trim.toIntOption match {
+          case Some(number) if number >= 0 => Consequence.success(Some(number))
+          case _ =>
+            Consequence.resourceInvalid(
+              s"include_length $name must be a non-negative integer"
+            )
+        }
+    }
 
   private def _canonical_filter_path_prefix(
       filter: RecordFilterRule,

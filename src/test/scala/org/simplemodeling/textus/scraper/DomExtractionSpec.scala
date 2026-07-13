@@ -798,6 +798,130 @@ final class DomExtractionSpec
       result.diagnostics.head.field_name shouldBe Some("title")
     }
 
+    "include normalized text within inclusive Unicode length bounds" in {
+      Given("Japanese titles and a supplementary Unicode character")
+      val filter = RecordFilterRule(
+        "include_length",
+        Some("title"),
+        None,
+        Vector(
+          RuleParameter("min", "2"),
+          RuleParameter("max", "3")
+        )
+      )
+      val rule = _title_rule(
+        Vector.empty,
+        Vector(filter)
+      )
+      val request = ExtractRecordsRequest(
+        """<article><h2>光</h2></article>
+          |<article><h2>🌟光</h2></article>
+          |<article><h2>光と色</h2></article>
+          |<article><h2>長すぎる展示</h2></article>""".stripMargin,
+        None,
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords evaluates inclusive code-point bounds")
+      val result = _success(DomExtraction.extractRecords(request))
+      val collectionresult = _success(
+        DomExtraction.filterRejection(
+          Record.data("title" -> Vector("光", "光と色")),
+          filter
+        )
+      )
+      val missingresult = _success(
+        DomExtraction.filterRejection(Record.data("other" -> "光と色"), filter)
+      )
+
+      Then("only titles within the configured Unicode length remain")
+      result.records.flatMap(_.getString("title")) shouldBe Vector(
+        "🌟光",
+        "光と色"
+      )
+      result.diagnostics.map(_.kind) shouldBe Vector("rejected", "rejected")
+      collectionresult shouldBe None
+      missingresult.map(_.field_name) shouldBe Some(Some("title"))
+    }
+
+    "reject malformed text length filters before extracting records" in {
+      Given("missing, reversed, nonnumeric, duplicate, and value-based bounds")
+      val invalidfilters = Vector(
+        RecordFilterRule("include_length", Some("title"), None, Vector.empty),
+        RecordFilterRule(
+          "include_length",
+          Some("title"),
+          None,
+          Vector(RuleParameter("min", "4"), RuleParameter("max", "2"))
+        ),
+        RecordFilterRule(
+          "include_length",
+          Some("title"),
+          None,
+          Vector(RuleParameter("min", "many"))
+        ),
+        RecordFilterRule(
+          "include_length",
+          Some("title"),
+          None,
+          Vector(RuleParameter("max", "2"), RuleParameter("max", "3"))
+        ),
+        RecordFilterRule(
+          "include_length",
+          Some("title"),
+          Some("2"),
+          Vector.empty
+        ),
+        RecordFilterRule(
+          "include_length",
+          Some("title"),
+          None,
+          Vector(RuleParameter("min", "-1"))
+        ),
+        RecordFilterRule(
+          "include_length",
+          Some("title"),
+          None,
+          Vector(RuleParameter("minimum", "2"))
+        )
+      )
+      val request = ExtractRecordsRequest(
+        "<article><p>title is absent</p></article>",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords validates every length filter definition")
+      val results = invalidfilters.map { filter =>
+        DomExtraction.extractRecords(
+          request.copy(inline_rule = Some(_title_rule(Vector.empty, Vector(filter))))
+        )
+      }
+
+      Then("all invalid bounds fail independently of source data")
+      results.foreach(_ shouldBe a[Consequence.Failure[_]])
+      results.map(
+        _.asInstanceOf[Consequence.Failure[_]].conclusion.display
+      ) should contain allOf (
+        "include_length requires a min or max parameter",
+        "include_length requires min to be less than or equal to max",
+        "include_length min must be a non-negative integer",
+        "include_length accepts at most one min and one max parameter",
+        "include_length accepts min and max parameters instead of value",
+        "include_length accepts only min and max parameters"
+      )
+    }
+
     "reject malformed and unknown record filters before extracting records" in {
       Given("invalid filter definitions and HTML without the target field")
       val malformedrule = _title_rule(

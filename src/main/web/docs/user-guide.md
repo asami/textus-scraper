@@ -75,6 +75,10 @@ rules may add ordered OR alternatives through repeated `value` parameters.
 Other parameter names fail explicitly. Named rule resolution, other
 normalizers, other filters, and linked-detail merge are not yet available.
 
+`include_length` retains a record when any value of the selected field has an
+inclusive Unicode code-point length between optional non-negative `min` and
+`max` parameters. At least one bound is required.
+
 ### ExtractEvents
 
 Provides the structured event extraction boundary. Application-specific domain
