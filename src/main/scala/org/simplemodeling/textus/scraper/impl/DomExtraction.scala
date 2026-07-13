@@ -176,6 +176,7 @@ private[scraper] object DomExtraction {
     _normalization_kind(normalizer) match {
       case "remove_stop_words" => _stop_word_values(normalizer).map(_ => ())
       case "replace_literal" => _literal_replacement(normalizer).map(_ => ())
+      case "alias_map" => _alias_map(normalizer).map(_ => ())
       case kind @ ("lowercase" | "uppercase")
           if normalizer.parameters.isEmpty =>
         Consequence.unit
@@ -537,6 +538,10 @@ private[scraper] object DomExtraction {
             .normalize(TextNormalizationRequest(text.replace(from, to)))
             .map(result => Some(result.text))
         }
+      case "alias_map" =>
+        _alias_map(normalizer).map { aliases =>
+          Some(aliases.find(_._1 == text).fold(text)(_._2))
+        }
       case "lowercase" =>
         Consequence.success(Some(text.toLowerCase(java.util.Locale.ROOT)))
       case "uppercase" =>
@@ -611,6 +616,51 @@ private[scraper] object DomExtraction {
               "replace_literal requires a non-empty canonical from parameter"
             )
       } yield result
+  }
+
+  private def _alias_map(
+      normalizer: NormalizationRule
+  )(using ExecutionContext): Consequence[Vector[(String, String)]] = {
+    val invalidnames = normalizer.parameters.filterNot(x =>
+      x.name == "from" || x.name == "to"
+    )
+    val fromvalues = normalizer.parameters.filter(_.name == "from").map(_.value)
+    val tovalues = normalizer.parameters.filter(_.name == "to").map(_.value)
+    if (invalidnames.nonEmpty)
+      Consequence.resourceInvalid("alias_map accepts only from and to parameters")
+    else if (fromvalues.isEmpty || fromvalues.size != tovalues.size)
+      Consequence.resourceInvalid(
+        "alias_map requires one or more matching from and to parameters"
+      )
+    else
+      fromvalues
+        .zip(tovalues)
+        .traverse { case (from, to) =>
+          for {
+            canonicalfrom <- TextNormalizer
+              .normalize(TextNormalizationRequest(from))
+              .map(_.text)
+            canonicalto <- TextNormalizer
+              .normalize(TextNormalizationRequest(to))
+              .map(_.text)
+            result <-
+              if (canonicalfrom.nonEmpty && canonicalto.nonEmpty)
+                Consequence.success(canonicalfrom -> canonicalto)
+              else
+                Consequence.resourceInvalid(
+                  "alias_map requires non-empty canonical from and to parameters"
+                )
+          } yield result
+        }
+        .flatMap { aliases =>
+          val duplicatekeys = aliases.groupMapReduce(_._1)(_ => 1)(_ + _)
+            .collect { case (key, count) if count > 1 => key }
+          if (duplicatekeys.isEmpty) Consequence.success(aliases)
+          else
+            Consequence.resourceInvalid(
+              s"alias_map canonical from parameters must be unique: ${duplicatekeys.toVector.sorted.mkString(", ")}"
+            )
+        }
   }
 
   private def _apply_filters(

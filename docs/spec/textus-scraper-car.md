@@ -228,13 +228,19 @@ The first stable scraper-specific normalization vocabulary is:
 - `lowercase` and `uppercase`: accept no parameters and apply
   locale-independent Unicode case conversion with `Locale.ROOT`; non-cased
   text such as Japanese titles remains unchanged;
+- `alias_map`: accepts one or more ordered `from` and `to` parameter pairs,
+  canonicalizes both sides through the CNCF display-safe profile, and replaces
+  the complete field value on the first exact canonical match; the nth `from`
+  parameter maps to the nth `to` parameter regardless of how the two parameter
+  names are interleaved; canonical keys must be non-empty and unique, and
+  canonical replacement values must be non-empty;
 - `empty_to_null`: converts an empty canonical string to a missing field value.
 
 Normalizers execute in declaration order. A missing required parameter, an
 unknown normalization kind, or application to a non-text value is a structured
 rule failure. If normalization removes a required field value, the record is
-rejected through the existing required-field diagnostic. Regex, configured
-alias dictionaries, date, and date-range normalizers remain outside this
+rejected through the existing required-field diagnostic. Named/configured alias
+dictionaries, regex, date, and date-range normalizers remain outside this
 initial vocabulary.
 
 The first stable record-filter vocabulary is `exclude_exact`,

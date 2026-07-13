@@ -471,6 +471,45 @@ final class DomExtractionSpec
       )
     }
 
+    "replace exact canonical names through an ordered alias map" in {
+      Given("facility aliases containing width variants and one unmatched title")
+      val rule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "alias_map",
+            Vector(
+              RuleParameter("from", "Ｔｈｅ National Art Center, Tokyo"),
+              RuleParameter("to", "国立新美術館"),
+              RuleParameter("from", "MOMAT"),
+              RuleParameter("to", "東京国立近代美術館")
+            )
+          )
+        )
+      )
+      val request = ExtractRecordsRequest(
+        """<article><h2>The National Art Center, Tokyo</h2></article>
+          |<article><h2>MOMAT</h2></article>
+          |<article><h2>Unmapped Museum</h2></article>""".stripMargin,
+        None,
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords evaluates canonical aliases in declaration order")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("exact aliases are replaced and nonmatching display text is retained")
+      result.records.flatMap(_.getString("title")) shouldBe Vector(
+        "国立新美術館",
+        "東京国立近代美術館",
+        "Unmapped Museum"
+      )
+    }
+
     "reject malformed and unknown normalization rules before extracting values" in {
       Given("normalizers that are invalid even when their field selector has no value")
       val malformedrule = _title_rule(
@@ -503,6 +542,38 @@ final class DomExtractionSpec
           )
         )
       )
+      val unpairedaliasrule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "alias_map",
+            Vector(RuleParameter("from", "MOMAT"))
+          )
+        )
+      )
+      val duplicatealiasrule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "alias_map",
+            Vector(
+              RuleParameter("from", "ＭＯＭＡＴ"),
+              RuleParameter("from", "MOMAT"),
+              RuleParameter("to", "東京国立近代美術館"),
+              RuleParameter("to", "Museum of Modern Art, Tokyo")
+            )
+          )
+        )
+      )
+      val emptyaliasrule = _title_rule(
+        Vector(
+          NormalizationRule(
+            "alias_map",
+            Vector(
+              RuleParameter("from", "　"),
+              RuleParameter("to", "Museum")
+            )
+          )
+        )
+      )
       val malformedrequest = ExtractRecordsRequest(
         "<article><p>title is absent</p></article>",
         None,
@@ -523,6 +594,15 @@ final class DomExtractionSpec
       val parameterizedcaserequest = malformedrequest.copy(
         inline_rule = Some(parameterizedcaserule)
       )
+      val unpairedaliasrequest = malformedrequest.copy(
+        inline_rule = Some(unpairedaliasrule)
+      )
+      val duplicatealiasrequest = malformedrequest.copy(
+        inline_rule = Some(duplicatealiasrule)
+      )
+      val emptyaliasrequest = malformedrequest.copy(
+        inline_rule = Some(emptyaliasrule)
+      )
 
       When("ExtractRecords validates each rule before selecting field values")
       val malformedresult = DomExtraction.extractRecords(malformedrequest)
@@ -535,6 +615,15 @@ final class DomExtractionSpec
       )
       val parameterizedcaseresult = DomExtraction.extractRecords(
         parameterizedcaserequest
+      )
+      val unpairedaliasresult = DomExtraction.extractRecords(
+        unpairedaliasrequest
+      )
+      val duplicatealiasresult = DomExtraction.extractRecords(
+        duplicatealiasrequest
+      )
+      val emptyaliasresult = DomExtraction.extractRecords(
+        emptyaliasrequest
       )
 
       Then("all invalid definitions fail without depending on extracted data")
@@ -559,6 +648,21 @@ final class DomExtractionSpec
         .asInstanceOf[Consequence.Failure[_]]
         .conclusion
         .display should include("lowercase does not accept parameters")
+      unpairedaliasresult shouldBe a[Consequence.Failure[_]]
+      unpairedaliasresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("matching from and to parameters")
+      duplicatealiasresult shouldBe a[Consequence.Failure[_]]
+      duplicatealiasresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("canonical from parameters must be unique")
+      emptyaliasresult shouldBe a[Consequence.Failure[_]]
+      emptyaliasresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("non-empty canonical from and to parameters")
       invalidreplacementresult
         .asInstanceOf[Consequence.Failure[_]]
         .conclusion
