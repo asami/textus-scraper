@@ -109,6 +109,7 @@ final class DomExtractionSpec
 
       Then("only the requested record window is returned")
       result.elements.map(_.getString("title")) shouldBe Vector(Some("次回企画展"))
+      result.diagnostics shouldBe empty
     }
 
     "report a stable diagnostic when a selector matches no elements" in {
@@ -130,6 +131,26 @@ final class DomExtractionSpec
       result.diagnostics should have size 1
       result.diagnostics.head.kind shouldBe "no_match"
       result.diagnostics.head.selector shouldBe Some("article.notice")
+    }
+
+    "report when a low-level result window omits matched elements" in {
+      Given("two matching exhibition elements and a one-record result limit")
+      val request = SelectDomElementsRequest(
+        _museum_html,
+        Some("https://museum.example/exhibitions/"),
+        "article.exhibition",
+        Vector.empty,
+        None,
+        Some(1)
+      )
+
+      When("SelectDomElements applies the bounded result window")
+      val result = _success(DomExtraction.selectDomElements(request))
+
+      Then("the partial result carries a limit_reached diagnostic")
+      result.elements should have size 1
+      result.diagnostics.map(_.kind) shouldBe Vector("limit_reached")
+      result.diagnostics.head.selector shouldBe Some("article.exhibition")
     }
 
     "support the bounded projection vocabulary without leaking DOM types" in {
@@ -425,6 +446,30 @@ final class DomExtractionSpec
       result.field_provenance.head.getString("normalized_value") shouldBe Some(
         "Second"
       )
+    }
+
+    "report when a high-level result window omits accepted records" in {
+      Given("two accepted records and a one-record extraction limit")
+      val request = ExtractRecordsRequest(
+        """
+          |<article><h2>First</h2></article>
+          |<article><h2>Second</h2></article>
+          |""".stripMargin,
+        None,
+        Some(_title_rule(Vector.empty)),
+        None,
+        None,
+        None,
+        None,
+        Some(1)
+      )
+
+      When("ExtractRecords applies the bounded result window")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("the partial records carry a limit_reached diagnostic")
+      result.records.flatMap(_.getString("title")) shouldBe Vector("First")
+      result.diagnostics.map(_.kind) shouldBe Vector("limit_reached")
     }
 
     "apply ordered stop-word and empty-value normalization" in {

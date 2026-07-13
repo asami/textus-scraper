@@ -58,7 +58,8 @@ private[scraper] object DomExtraction {
   ): Consequence[SelectDomElementsResult] =
     _document(request.body, request.base_url).flatMap { document =>
       _select(document, request.selector).flatMap { selected =>
-        _window(selected, request.offset, request.limit)
+        val windowed = _window(selected, request.offset, request.limit)
+        windowed
           .traverse(element =>
             _project_element(document, element, request.base_url, request.projections)
           )
@@ -75,7 +76,13 @@ private[scraper] object DomExtraction {
                 )
               else
                 Vector.empty
-            SelectDomElementsResult(elements, diagnostics)
+            val limitdiagnostics = _limit_diagnostics(
+              selected.size,
+              request.offset,
+              request.limit,
+              Some(request.selector)
+            )
+            SelectDomElementsResult(elements, diagnostics ++ limitdiagnostics)
           }
       }
     }
@@ -118,9 +125,15 @@ private[scraper] object DomExtraction {
                   )
                   val selected =
                     _window(deduplicated, request.offset, request.limit)
+                  val limitdiagnostics = _limit_diagnostics(
+                    deduplicated.size,
+                    request.offset,
+                    request.limit,
+                    None
+                  )
                   ExtractRecordsResult(
                     selected.flatMap(_.record),
-                    diagnostics,
+                    diagnostics ++ limitdiagnostics,
                     selected.zipWithIndex.flatMap { case (extracted, index) =>
                       extracted.provenance.map(_.toRecord(index))
                     },
@@ -1393,6 +1406,27 @@ private[scraper] object DomExtraction {
       limit: Option[Int]
   ): Vector[A] =
     values.drop(offset.getOrElse(0).max(0)).take(_bounded_limit(limit))
+
+  private def _limit_diagnostics(
+      total: Int,
+      offset: Option[Int],
+      limit: Option[Int],
+      selector: Option[String]
+  ): Vector[ScrapeDiagnostic] = {
+    val start = offset.getOrElse(0).max(0).min(total)
+    val available = total - start
+    val returned = available.min(_bounded_limit(limit))
+    Option
+      .when(available > returned)(
+        ScrapeDiagnostic(
+          "limit_reached",
+          s"Result window returned $returned of $available available records",
+          None,
+          selector
+        )
+      )
+      .toVector
+  }
 
   private def _bounded_limit(limit: Option[Int]): Int =
     limit.getOrElse(_default_limit).max(0).min(_maximum_limit)

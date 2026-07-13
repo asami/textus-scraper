@@ -216,11 +216,12 @@ The baseline extraction diagnostic kinds are stable machine-facing values:
 
 - `no_match`: a record selector or low-level selector matched no elements;
 - `field_missing`: a required field had no selected or normalized value;
-- `record_rejected`: a configured record filter excluded the record.
+- `record_rejected`: a configured record filter excluded the record;
+- `limit_reached`: the result window omitted otherwise available records.
 
 Invalid rules, selectors, and normalizers fail the operation through
 `Consequence` rather than being downgraded to result diagnostics. Network,
-render, linked-detail, and limit diagnostics remain staged work.
+render, and linked-detail diagnostics remain staged work.
 
 ### Layered Normalization
 
