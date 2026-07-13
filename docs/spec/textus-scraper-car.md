@@ -239,8 +239,16 @@ the literal canonical prefix. For collection-valued fields, exclusion rules
 reject when any element matches, while inclusion rules retain when any element
 matches. Every rejection emits a `rejected` diagnostic for the field without
 copying its value into the diagnostic message. Invalid or unknown filter
-definitions fail before DOM record extraction. Regex, host/path-aware URL,
-length, and date-range filters remain later vocabulary.
+definitions fail before DOM record extraction.
+
+The initial URL-specific vocabulary is `include_url_host` and
+`exclude_url_host`. Their value is one DNS host without a scheme, port, path,
+or query. Comparison uses an IDN ASCII, case-insensitive, trailing-dot-free
+canonical host and requires an exact host match; subdomains do not match their
+parent automatically. Inclusion rejects absent, invalid, or nonmatching URL
+fields. Exclusion rejects when any URL field has the configured host. URL path,
+multiple-host composition, regex, length, and date-range filters remain later
+vocabulary.
 
 ### Rule Resolution and Precedence
 

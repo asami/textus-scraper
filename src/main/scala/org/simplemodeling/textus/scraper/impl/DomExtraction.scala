@@ -5,7 +5,7 @@
  */
 package org.simplemodeling.textus.scraper.impl
 
-import java.net.URI
+import java.net.{IDN, URI}
 import scala.jdk.CollectionConverters.*
 import cats.syntax.all.*
 import org.goldenport.Consequence
@@ -207,7 +207,19 @@ private[scraper] object DomExtraction {
               s"$kind requires non-empty field_name and value"
             )
         }
-      case kind @ ("exclude_exact" | "exclude_prefix" | "include_prefix") =>
+      case kind @ ("include_url_host" | "exclude_url_host")
+          if filter.parameters.isEmpty =>
+        (_filter_field_name(filter), filter.value) match {
+          case (Some(_), Some(_)) => _canonical_filter_host(filter).map(_ => ())
+          case _ =>
+            Consequence.resourceInvalid(
+              s"$kind requires non-empty field_name and value"
+            )
+        }
+      case kind @ (
+            "exclude_exact" | "exclude_prefix" | "include_prefix" |
+            "include_url_host" | "exclude_url_host"
+          ) =>
         Consequence.resourceInvalid(
           s"$kind accepts no parameters"
         )
@@ -589,6 +601,23 @@ private[scraper] object DomExtraction {
             )
           }
         }
+      case kind @ ("include_url_host" | "exclude_url_host") =>
+        val fieldname = _filter_field_name(filter).get
+        val actual = _filter_values(record, fieldname).flatMap(_url_host)
+        _canonical_filter_host(filter).map { expected =>
+          val matched = actual.contains(expected)
+          val rejected =
+            if (kind == "include_url_host") !matched
+            else matched
+          Option.when(rejected) {
+            ScrapeDiagnostic(
+              "rejected",
+              s"Record rejected by $kind filter",
+              Some(fieldname),
+              None
+            )
+          }
+        }
       case other =>
         Consequence.resourceInvalid(s"Unsupported record filter kind: $other")
     }
@@ -611,6 +640,59 @@ private[scraper] object DomExtraction {
     TextNormalizer
       .normalize(TextNormalizationRequest(filter.value.get))
       .map(_.text)
+
+  private def _canonical_filter_host(
+      filter: RecordFilterRule
+  ): Consequence[String] =
+    _canonical_host(filter.value.get) match {
+      case Some(host) => Consequence.success(host)
+      case None =>
+        Consequence.resourceInvalid(
+          s"${_filter_kind(filter)} requires a DNS host without scheme, port, path, or query"
+        )
+    }
+
+  private def _url_host(value: String): Option[String] =
+    try {
+      val uri = URI.create(value)
+      Option(uri.getHost)
+        .orElse(Option(uri.getRawAuthority).flatMap(_authority_dns_host))
+        .flatMap(_canonical_host)
+    }
+    catch { case _: IllegalArgumentException => None }
+
+  private def _authority_dns_host(authority: String): Option[String] = {
+    val hostport = authority.substring(authority.lastIndexOf('@') + 1)
+    val separator = hostport.lastIndexOf(':')
+    if (hostport.startsWith("["))
+      None
+    else if (separator < 0)
+      Option(hostport).filter(_.nonEmpty)
+    else {
+      val port = hostport.substring(separator + 1)
+      Option.when(port.nonEmpty && port.forall(_.isDigit))(
+        hostport.substring(0, separator)
+      ).filter(_.nonEmpty)
+    }
+  }
+
+  private def _canonical_host(value: String): Option[String] = {
+    val candidate = value.trim.stripSuffix(".")
+    if (
+      candidate.isEmpty ||
+      candidate.exists(_.isWhitespace) ||
+      candidate.exists("/:?#@".contains(_))
+    )
+      None
+    else
+      try {
+        val ascii = IDN.toASCII(candidate).toLowerCase(java.util.Locale.ROOT)
+        Option(URI.create(s"https://$ascii").getHost)
+          .filter(_ == ascii)
+      } catch {
+        case _: IllegalArgumentException => None
+      }
+  }
 
   private def _targets(
       element: Element,

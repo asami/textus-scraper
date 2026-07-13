@@ -470,6 +470,17 @@ final class DomExtractionSpec
         Vector.empty,
         Vector(RecordFilterRule("unknown_filter", None, None, Vector.empty))
       )
+      val invalidhostrule = _title_rule(
+        Vector.empty,
+        Vector(
+          RecordFilterRule(
+            "include_url_host",
+            Some("source_url"),
+            Some("https://museum.example/path"),
+            Vector.empty
+          )
+        )
+      )
       val malformedrequest = ExtractRecordsRequest(
         "<article><p>title is absent</p></article>",
         None,
@@ -487,6 +498,9 @@ final class DomExtractionSpec
       val malformedresult = DomExtraction.extractRecords(malformedrequest)
       val blankvalueresult = DomExtraction.extractRecords(blankvaluerequest)
       val unknownresult = DomExtraction.extractRecords(unknownrequest)
+      val invalidhostresult = DomExtraction.extractRecords(
+        malformedrequest.copy(inline_rule = Some(invalidhostrule))
+      )
 
       Then("all filter definitions fail independently of source data")
       malformedresult shouldBe a[Consequence.Failure[_]]
@@ -504,6 +518,11 @@ final class DomExtractionSpec
         .asInstanceOf[Consequence.Failure[_]]
         .conclusion
         .display should include("Unsupported record filter kind")
+      invalidhostresult shouldBe a[Consequence.Failure[_]]
+      invalidhostresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("requires a DNS host")
     }
 
     "exclude records by a literal normalized field prefix" in {
@@ -645,6 +664,46 @@ final class DomExtractionSpec
       Then("any matching element retains the record without stringifying the collection")
       matchingresult shouldBe None
       nonmatchingresult.map(_.message) should contain("Record rejected by include_prefix filter")
+    }
+
+    "filter URL fields by one exact canonical host" in {
+      Given("include and exclude rules with case and trailing-dot host variants")
+      val includefilter = RecordFilterRule(
+        "include_url_host",
+        Some("source_url"),
+        Some("MUSEUM.EXAMPLE."),
+        Vector.empty
+      )
+      val excludefilter = includefilter.copy(kind = "exclude_url_host")
+      val mixed = Record.data(
+        "source_url" -> Vector(
+          "https://outside.example/exhibitions/one",
+          "https://museum.example/exhibitions/two"
+        )
+      )
+      val subdomain = Record.data(
+        "source_url" -> "https://archive.museum.example/exhibitions/three"
+      )
+      val idnfilter = includefilter.copy(value = Some("xn--lt0ap3pmto.jp"))
+      val unicodehost = Record.data(
+        "source_url" -> "https://美術館.jp/exhibitions/four"
+      )
+
+      When("the URL filters compare canonical URI hosts")
+      val included = _success(DomExtraction.filterRejection(mixed, includefilter))
+      val excluded = _success(DomExtraction.filterRejection(mixed, excludefilter))
+      val subdomainresult = _success(
+        DomExtraction.filterRejection(subdomain, includefilter)
+      )
+      val idnresult = _success(
+        DomExtraction.filterRejection(unicodehost, idnfilter)
+      )
+
+      Then("exact and IDN matches work without treating subdomains as exact")
+      included shouldBe None
+      excluded.map(_.message) should contain("Record rejected by exclude_url_host filter")
+      subdomainresult.map(_.message) should contain("Record rejected by include_url_host filter")
+      idnresult shouldBe None
     }
 
     "reject ambiguous rule sources before parsing HTML" in {
