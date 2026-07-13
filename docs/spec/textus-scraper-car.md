@@ -312,6 +312,14 @@ parameters do not mutate named rules. Runtime context such as locale, timezone,
 and reference date is supplied through `context` and can be referenced
 only by allowlisted rule sources or normalizers.
 
+The initial `ExtractRecords.context` contract accepts only `locale`, `timezone`,
+and `reference_date`. `locale` is a BCP 47 language tag and overrides the CNCF
+execution locale for display-safe normalization. `timezone` is an IANA zone id.
+`reference_date` accepts an ISO `YYYY-MM-DD` value or an ISO date-time beginning
+with that date. Unknown keys and malformed values fail before HTML extraction.
+Timezone and reference date are resolved into the extraction context for date
+normalizers; accepting them does not by itself infer or rewrite a date field.
+
 `ExtractEvents` compatibility selectors are translated into a complete inline
 event rule inside Textus Scraper. This compatibility translation is not subject
 to the external inline-rule permission because it is framework-owned, bounded,

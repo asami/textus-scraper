@@ -6,7 +6,11 @@
 package org.simplemodeling.textus.scraper.impl
 
 import java.net.{IDN, URI}
+import java.time.{LocalDate, ZoneId}
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import scala.jdk.CollectionConverters.*
+import scala.util.Try
 import cats.syntax.all.*
 import org.goldenport.Consequence
 import org.goldenport.cncf.context.ExecutionContext
@@ -33,6 +37,17 @@ import org.simplemodeling.textus.scraper.value.{
 private[scraper] object DomExtraction {
   private val _default_limit = 100
   private val _maximum_limit = 1000
+  private val _context_keys = Set("locale", "timezone", "reference_date")
+
+  private final case class ExtractRecordsContext(
+      locale: Option[Locale],
+      timezone: Option[ZoneId],
+      referencedate: Option[LocalDate]
+  )
+
+  private object ExtractRecordsContext {
+    val empty = ExtractRecordsContext(None, None, None)
+  }
 
   def selectDomElements(
       request: SelectDomElementsRequest
@@ -64,44 +79,47 @@ private[scraper] object DomExtraction {
   def extractRecords(
       request: ExtractRecordsRequest
   )(using ExecutionContext): Consequence[ExtractRecordsResult] =
-    _resolve_inline_rule(request).flatMap { rule =>
-      _validate_baseline_request(request, rule).flatMap { _ =>
-        _document(request.body, request.base_url).flatMap { document =>
-          _record_elements(
-            document,
-            rule.record_selectors,
-            rule.selector_policy
-          ).flatMap { elements =>
-            elements
-              .traverse(element =>
-                _extract_record(document, element, request.base_url, rule.fields)
-              )
-              .flatMap(_apply_filters(_, rule.filters))
-              .map { filtered =>
-                val accepted = filtered.collect {
-                  case ExtractedRecord(Some(record), _) => record
-                }
-                val diagnostics = filtered.flatMap(_.diagnostics) ++
-                  (if (elements.isEmpty)
-                     Vector(
-                       ScrapeDiagnostic(
-                         "no_match",
-                         "Extraction rule matched no record elements",
-                         None,
-                         None
-                       )
-                     )
-                   else
-                     Vector.empty)
-                val deduplicated =
-                  _deduplicate(accepted, rule.deduplicate_fields)
-                ExtractRecordsResult(
-                  _window(deduplicated, request.offset, request.limit),
-                  diagnostics,
-                  rule.name,
-                  rule.version
+    _extract_records_context(request.context).flatMap { extractioncontext =>
+      given ExtractRecordsContext = extractioncontext
+      _resolve_inline_rule(request).flatMap { rule =>
+        _validate_baseline_request(request, rule).flatMap { _ =>
+          _document(request.body, request.base_url).flatMap { document =>
+            _record_elements(
+              document,
+              rule.record_selectors,
+              rule.selector_policy
+            ).flatMap { elements =>
+              elements
+                .traverse(element =>
+                  _extract_record(document, element, request.base_url, rule.fields)
                 )
-              }
+                .flatMap(_apply_filters(_, rule.filters))
+                .map { filtered =>
+                  val accepted = filtered.collect {
+                    case ExtractedRecord(Some(record), _) => record
+                  }
+                  val diagnostics = filtered.flatMap(_.diagnostics) ++
+                    (if (elements.isEmpty)
+                       Vector(
+                         ScrapeDiagnostic(
+                           "no_match",
+                           "Extraction rule matched no record elements",
+                           None,
+                           None
+                         )
+                       )
+                     else
+                       Vector.empty)
+                  val deduplicated =
+                    _deduplicate(accepted, rule.deduplicate_fields)
+                  ExtractRecordsResult(
+                    _window(deduplicated, request.offset, request.limit),
+                    diagnostics,
+                    rule.name,
+                    rule.version
+                  )
+                }
+            }
           }
         }
       }
@@ -145,15 +163,66 @@ private[scraper] object DomExtraction {
         )
     }
 
+  private def _extract_records_context(
+      context: Option[Record]
+  ): Consequence[ExtractRecordsContext] =
+    context match {
+      case None => Consequence.success(ExtractRecordsContext.empty)
+      case Some(record) =>
+        val unknownkeys = record.keySet -- _context_keys
+        if (unknownkeys.nonEmpty)
+          Consequence.resourceInvalid(
+            s"ExtractRecords context contains unsupported keys: ${unknownkeys.toVector.sorted.mkString(", ")}"
+          )
+        else
+          for {
+            locale <- record.getString("locale").traverse(_context_locale)
+            timezone <- record.getString("timezone").traverse(_context_timezone)
+            referencedate <- record
+              .getString("reference_date")
+              .traverse(_context_reference_date)
+          } yield ExtractRecordsContext(locale, timezone, referencedate)
+    }
+
+  private def _context_locale(value: String): Consequence[Locale] = {
+    val tag = value.trim.replace('_', '-')
+    val locale = Locale.forLanguageTag(tag)
+    if (tag.nonEmpty && locale.getLanguage.nonEmpty)
+      Consequence.success(locale)
+    else
+      Consequence.resourceInvalid(
+        s"ExtractRecords context locale is invalid: $value"
+      )
+  }
+
+  private def _context_timezone(value: String): Consequence[ZoneId] =
+    Try(ZoneId.of(value.trim)).toOption match {
+      case Some(timezone) => Consequence.success(timezone)
+      case None =>
+        Consequence.resourceInvalid(
+          s"ExtractRecords context timezone is invalid: $value"
+        )
+    }
+
+  private def _context_reference_date(value: String): Consequence[LocalDate] = {
+    val text = value.trim
+    val parsed = Try(LocalDate.parse(text)).orElse(
+      Try(LocalDate.from(DateTimeFormatter.ISO_DATE_TIME.parse(text)))
+    )
+    parsed.toOption match {
+      case Some(referencedate) => Consequence.success(referencedate)
+      case None =>
+        Consequence.resourceInvalid(
+          s"ExtractRecords context reference_date is invalid: $value"
+        )
+    }
+  }
+
   private def _validate_baseline_request(
       request: ExtractRecordsRequest,
       rule: org.simplemodeling.textus.scraper.value.ExtractionRule
-  )(using ExecutionContext): Consequence[Unit] =
-    if (request.context.nonEmpty)
-      Consequence.resourceInvalid(
-        "ExtractRecords context is not implemented in this baseline"
-      )
-    else if (request.inline_rule.nonEmpty && request.rule_version.nonEmpty)
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Unit] =
+    if (request.inline_rule.nonEmpty && request.rule_version.nonEmpty)
       Consequence.resourceInvalid(
         "ExtractRecords rule_version applies only to named rules"
       )
@@ -167,12 +236,12 @@ private[scraper] object DomExtraction {
 
   private def _validate_normalizers(
       normalizers: Vector[NormalizationRule]
-  )(using ExecutionContext): Consequence[Unit] =
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Unit] =
     normalizers.traverse_(_validate_normalizer)
 
   private def _validate_normalizer(
       normalizer: NormalizationRule
-  )(using ExecutionContext): Consequence[Unit] =
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Unit] =
     _normalization_kind(normalizer) match {
       case "remove_stop_words" => _stop_word_values(normalizer).map(_ => ())
       case "replace_literal" => _literal_replacement(normalizer).map(_ => ())
@@ -193,12 +262,12 @@ private[scraper] object DomExtraction {
 
   private def _validate_filters(
       filters: Vector[RecordFilterRule]
-  )(using ExecutionContext): Consequence[Unit] =
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Unit] =
     filters.traverse_(_validate_filter)
 
   private def _validate_filter(
       filter: RecordFilterRule
-  )(using ExecutionContext): Consequence[Unit] =
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Unit] =
     _filter_kind(filter) match {
       case kind @ ("exclude_exact" | "exclude_prefix" | "include_prefix") =>
         (_filter_field_name(filter), filter.value) match {
@@ -318,7 +387,7 @@ private[scraper] object DomExtraction {
       element: Element,
       baseurl: Option[String],
       fields: Vector[ExtractionFieldRule]
-  )(using ExecutionContext): Consequence[ExtractedRecord] = {
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[ExtractedRecord] = {
     val initial =
       (Vector.empty[(String, Any)], Vector.empty[ScrapeDiagnostic], false)
     fields
@@ -366,7 +435,7 @@ private[scraper] object DomExtraction {
       baseurl: Option[String],
       current: Record,
       sources: Vector[FieldSourceRule]
-  )(using ExecutionContext): Consequence[Option[Any]] =
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Option[Any]] =
     sources.foldLeft(Consequence.success(Option.empty[Any])) {
       (result, source) =>
         result.flatMap {
@@ -451,7 +520,7 @@ private[scraper] object DomExtraction {
       baseurl: Option[String],
       current: Record,
       source: FieldSourceRule
-  )(using ExecutionContext): Consequence[Option[Any]] = {
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Option[Any]] = {
     val result: Consequence[Option[Any]] = source.source match {
       case FieldSourceKind.page_title =>
         Consequence.success(_bounded_values(Vector(document.title()), Some(1), None))
@@ -503,13 +572,18 @@ private[scraper] object DomExtraction {
       case _ => false
     }
 
+  private def _normalization_request(
+      text: String
+  )(using context: ExtractRecordsContext): TextNormalizationRequest =
+    TextNormalizationRequest(text, locale = context.locale)
+
   private def _normalize_display_text(
       value: Any
-  )(using ExecutionContext): Consequence[Any] =
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Any] =
     value match {
       case text: String =>
         TextNormalizer
-          .normalize(TextNormalizationRequest(text))
+          .normalize(_normalization_request(text))
           .map(_.text)
       case values: Vector[?] =>
         values.traverse(_normalize_display_text)
@@ -520,7 +594,7 @@ private[scraper] object DomExtraction {
   private def _apply_normalizers(
       value: Option[Any],
       normalizers: Vector[NormalizationRule]
-  )(using ExecutionContext): Consequence[Option[Any]] =
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Option[Any]] =
     normalizers.foldLeft(Consequence.success(value)) { (result, normalizer) =>
       result.flatMap {
         case None => Consequence.success(None)
@@ -535,7 +609,7 @@ private[scraper] object DomExtraction {
   private def _apply_normalizer(
       text: String,
       normalizer: NormalizationRule
-  )(using ExecutionContext): Consequence[Option[Any]] = {
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Option[Any]] = {
     _normalization_kind(normalizer) match {
       case "remove_stop_words" =>
         _stop_word_values(normalizer).flatMap { values =>
@@ -543,13 +617,13 @@ private[scraper] object DomExtraction {
             current.replace(value, "")
           }
           TextNormalizer
-            .normalize(TextNormalizationRequest(removed))
+            .normalize(_normalization_request(removed))
             .map(result => Some(result.text))
         }
       case "replace_literal" =>
         _literal_replacement(normalizer).flatMap { case (from, to) =>
           TextNormalizer
-            .normalize(TextNormalizationRequest(text.replace(from, to)))
+            .normalize(_normalization_request(text.replace(from, to)))
             .map(result => Some(result.text))
         }
       case "alias_map" =>
@@ -576,7 +650,7 @@ private[scraper] object DomExtraction {
 
   private def _stop_word_values(
       normalizer: NormalizationRule
-  )(using ExecutionContext): Consequence[Vector[String]] = {
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Vector[String]] = {
     val invalidnames = normalizer.parameters.filterNot(_.name == "value")
     val values = normalizer.parameters.map(_.value)
     if (invalidnames.nonEmpty)
@@ -591,7 +665,7 @@ private[scraper] object DomExtraction {
       values
         .traverse(value =>
           TextNormalizer
-            .normalize(TextNormalizationRequest(value))
+            .normalize(_normalization_request(value))
             .map(_.text)
         )
         .flatMap { canonical =>
@@ -605,7 +679,7 @@ private[scraper] object DomExtraction {
 
   private def _literal_replacement(
       normalizer: NormalizationRule
-  )(using ExecutionContext): Consequence[(String, String)] = {
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[(String, String)] = {
     val invalidnames = normalizer.parameters.filterNot(x =>
       x.name == "from" || x.name == "to"
     )
@@ -622,10 +696,10 @@ private[scraper] object DomExtraction {
     else
       for {
         from <- TextNormalizer
-          .normalize(TextNormalizationRequest(fromvalues.head))
+          .normalize(_normalization_request(fromvalues.head))
           .map(_.text)
         to <- TextNormalizer
-          .normalize(TextNormalizationRequest(tovalues.head))
+          .normalize(_normalization_request(tovalues.head))
           .map(_.text)
         result <-
           if (from.nonEmpty) Consequence.success(from -> to)
@@ -638,7 +712,7 @@ private[scraper] object DomExtraction {
 
   private def _alias_map(
       normalizer: NormalizationRule
-  )(using ExecutionContext): Consequence[Vector[(String, String)]] = {
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Vector[(String, String)]] = {
     val invalidnames = normalizer.parameters.filterNot(x =>
       x.name == "from" || x.name == "to"
     )
@@ -656,10 +730,10 @@ private[scraper] object DomExtraction {
         .traverse { case (from, to) =>
           for {
             canonicalfrom <- TextNormalizer
-              .normalize(TextNormalizationRequest(from))
+              .normalize(_normalization_request(from))
               .map(_.text)
             canonicalto <- TextNormalizer
-              .normalize(TextNormalizationRequest(to))
+              .normalize(_normalization_request(to))
               .map(_.text)
             result <-
               if (canonicalfrom.nonEmpty && canonicalto.nonEmpty)
@@ -684,7 +758,7 @@ private[scraper] object DomExtraction {
   private def _edge_values(
       normalizer: NormalizationRule,
       kind: String
-  )(using ExecutionContext): Consequence[Vector[String]] = {
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Vector[String]] = {
     val invalidnames = normalizer.parameters.filterNot(_.name == "value")
     val values = normalizer.parameters.map(_.value)
     if (invalidnames.nonEmpty)
@@ -697,7 +771,7 @@ private[scraper] object DomExtraction {
       values
         .traverse(value =>
           TextNormalizer
-            .normalize(TextNormalizationRequest(value))
+            .normalize(_normalization_request(value))
             .map(_.text)
         )
         .flatMap { canonical =>
@@ -713,7 +787,7 @@ private[scraper] object DomExtraction {
       text: String,
       values: Vector[String],
       kind: String
-  )(using ExecutionContext): Consequence[String] =
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[String] =
     values.foldLeft(Consequence.success(text)) { (result, value) =>
       result.flatMap { current =>
         val removed = kind match {
@@ -726,7 +800,7 @@ private[scraper] object DomExtraction {
         if (removed == current) Consequence.success(current)
         else
           TextNormalizer
-            .normalize(TextNormalizationRequest(removed))
+            .normalize(_normalization_request(removed))
             .map(_.text)
       }
     }
@@ -734,7 +808,7 @@ private[scraper] object DomExtraction {
   private def _apply_filters(
       records: Vector[ExtractedRecord],
       filters: Vector[RecordFilterRule]
-  )(using ExecutionContext): Consequence[Vector[ExtractedRecord]] =
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Vector[ExtractedRecord]] =
     records.traverse {
       case rejected @ ExtractedRecord(None, _) => Consequence.success(rejected)
       case extracted @ ExtractedRecord(Some(record), diagnostics) =>
@@ -748,19 +822,27 @@ private[scraper] object DomExtraction {
   private def _first_filter_rejection(
       record: Record,
       filters: Vector[RecordFilterRule]
-  )(using ExecutionContext): Consequence[Option[ScrapeDiagnostic]] =
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Option[ScrapeDiagnostic]] =
     filters.foldLeft(Consequence.success(Option.empty[ScrapeDiagnostic])) {
       (result, filter) =>
         result.flatMap {
           case rejection @ Some(_) => Consequence.success(rejection)
-          case None => filterRejection(record, filter)
+          case None => _filter_rejection(record, filter)
         }
     }
 
   private[scraper] def filterRejection(
       record: Record,
       filter: RecordFilterRule
-  )(using ExecutionContext): Consequence[Option[ScrapeDiagnostic]] =
+  )(using ExecutionContext): Consequence[Option[ScrapeDiagnostic]] = {
+    given ExtractRecordsContext = ExtractRecordsContext.empty
+    _filter_rejection(record, filter)
+  }
+
+  private def _filter_rejection(
+      record: Record,
+      filter: RecordFilterRule
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Option[ScrapeDiagnostic]] =
     _filter_kind(filter) match {
       case kind @ ("exclude_exact" | "exclude_prefix" | "include_prefix") =>
         val fieldname = _filter_field_name(filter).get
@@ -872,11 +954,11 @@ private[scraper] object DomExtraction {
 
   private def _canonical_filter_values(
       filter: RecordFilterRule
-  )(using ExecutionContext): Consequence[Vector[String]] =
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Vector[String]] =
     _filter_rule_values(filter).flatMap(
       _.traverse(value =>
         TextNormalizer
-          .normalize(TextNormalizationRequest(value))
+          .normalize(_normalization_request(value))
           .map(_.text)
       )
     )

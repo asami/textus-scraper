@@ -1382,37 +1382,65 @@ final class DomExtractionSpec
         .display should include("Invalid CSS selector")
     }
 
-    "reject baseline request fields that are not implemented" in {
-      Given("an inline rule request carrying runtime context")
-      val rule = ExtractionRule(
-        None,
-        None,
-        Vector("article"),
-        RecordSelectorPolicy.union,
-        Vector.empty,
-        Vector.empty,
-        Vector.empty
-      )
+    "apply the request context locale before scraper normalization" in {
+      Given("a Japanese execution context and an English extraction context")
+      val rule = _title_rule(Vector.empty)
       val request = ExtractRecordsRequest(
-        "<html><body><article/></body></html>",
+        "<html><body><article><h2>ＡＢＣ ﾐｭｰｼﾞｱﾑ</h2></article></body></html>",
         None,
         Some(rule),
         None,
         None,
-        Some(org.goldenport.record.Record.data("locale" -> "ja")),
+        Some(
+          Record.data(
+            "locale" -> "en-US",
+            "timezone" -> "Asia/Tokyo",
+            "reference_date" -> "2026-07-13T09:30:00+09:00"
+          )
+        ),
         None,
         None
       )
 
-      When("ExtractRecords validates the baseline capability set")
-      val result = DomExtraction.extractRecords(request)
+      When("ExtractRecords applies CNCF display normalization")
+      val result = _success(DomExtraction.extractRecords(request))
 
-      Then("context is rejected instead of being silently ignored")
-      result shouldBe a[Consequence.Failure[_]]
-      result
-        .asInstanceOf[Consequence.Failure[_]]
-        .conclusion
-        .display should include("context is not implemented")
+      Then("the request locale overrides the execution locale")
+      result.records.flatMap(_.getString("title")) shouldBe Vector(
+        "ＡＢＣ ﾐｭｰｼﾞｱﾑ"
+      )
+    }
+
+    "reject unsupported or malformed extraction context values" in {
+      Given("context records with an unknown key or invalid standard values")
+      val request = ExtractRecordsRequest(
+        "<html><body><article/></body></html>",
+        None,
+        Some(_title_rule(Vector.empty)),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+      val invalidcontexts = Vector(
+        Record.data("unknown" -> "value"),
+        Record.data("locale" -> "???"),
+        Record.data("timezone" -> "Mars/Olympus"),
+        Record.data("reference_date" -> "not-a-date"),
+        Record.data("reference_date" -> "2026-07-13garbage")
+      )
+
+      When("ExtractRecords validates each context before parsing HTML")
+      val results = invalidcontexts.map(context =>
+        DomExtraction.extractRecords(request.copy(context = Some(context)))
+      )
+
+      Then("every invalid context fails with a structured context error")
+      all(results) shouldBe a[Consequence.Failure[_]]
+      all(results.map(_.asInstanceOf[Consequence.Failure[_]].conclusion.display)) should include(
+        "context"
+      )
     }
   }
 
