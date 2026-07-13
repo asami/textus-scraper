@@ -87,7 +87,19 @@ final class FlexibleDateTimeParserSpec
         "June 10 (Wed), 2026 - September 21 (Mon), 2026" ->
           (LocalDate.of(2026, 6, 10), LocalDate.of(2026, 9, 21)),
         "20 December 2026 - 15 January 2027" ->
-          (LocalDate.of(2026, 12, 20), LocalDate.of(2027, 1, 15))
+          (LocalDate.of(2026, 12, 20), LocalDate.of(2027, 1, 15)),
+        "2026/04/01(水) 〜 2026/06/07(日)" ->
+          (LocalDate.of(2026, 4, 1), LocalDate.of(2026, 6, 7)),
+        "December 15 - January 20, 2027" ->
+          (LocalDate.of(2026, 12, 15), LocalDate.of(2027, 1, 20)),
+        "2026.6.6［土］－ 2026.8.30［日］" ->
+          (LocalDate.of(2026, 6, 6), LocalDate.of(2026, 8, 30)),
+        "2026-07-18~2026-12-06" ->
+          (LocalDate.of(2026, 7, 18), LocalDate.of(2026, 12, 6)),
+        "June 16, 2026 (Tue)-August 23, 2026 (Sun)" ->
+          (LocalDate.of(2026, 6, 16), LocalDate.of(2026, 8, 23)),
+        "2026年5月20日（水）ー7月12日（日）" ->
+          (LocalDate.of(2026, 5, 20), LocalDate.of(2026, 7, 12))
       )
 
       When("each period is parsed")
@@ -100,6 +112,63 @@ final class FlexibleDateTimeParserSpec
         actual.start shouldBe start
         actual.end shouldBe end
       }
+    }
+
+    "remove one recognized period while preserving surrounding title text" in {
+      val source =
+        "Now on View Picasso June 10 (Wed), 2026 - September 21 (Mon), 2026 Gallery 1"
+
+      val result = _success(
+        FlexibleDateTimeParser.removeDateRange(source, _context)
+      )
+
+      result shouldBe "Now on View Picasso Gallery 1"
+    }
+
+    "accept one boundary parser for ranges, ISO dates, and epoch values" in {
+      val rangestart = _success(
+        FlexibleDateTimeParser.parseDateOrRangeBoundary(
+          "2026年7月18日 - 12月6日",
+          _context,
+          start = true
+        )
+      )
+      val rangeend = _success(
+        FlexibleDateTimeParser.parseDateOrRangeBoundary(
+          "2026年7月18日 - 12月6日",
+          _context,
+          start = false
+        )
+      )
+      val iso = _success(
+        FlexibleDateTimeParser.parseDateOrRangeBoundary(
+          "2026-09-13",
+          _context,
+          start = false
+        )
+      )
+      val epoch = _success(
+        FlexibleDateTimeParser.parseDateOrRangeBoundary(
+          "1786460400",
+          _context,
+          start = false
+        )
+      )
+
+      rangestart shouldBe LocalDate.of(2026, 7, 18)
+      rangeend shouldBe LocalDate.of(2026, 12, 6)
+      iso shouldBe LocalDate.of(2026, 9, 13)
+      epoch shouldBe LocalDate.of(2026, 8, 12)
+    }
+
+    "preserve title text when no date range is present" in {
+      val source = "開催中 企画展 ピカソ meets ポール・スミス 遊び心の冒険へ"
+
+      val result = _success(
+        FlexibleDateTimeParser.removeDateRange(source, _context)
+      )
+
+      result shouldBe source
     }
 
     "parse local, offset, RFC, and epoch date-times" in {

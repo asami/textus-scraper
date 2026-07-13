@@ -12,6 +12,8 @@ import java.util.Locale
 import scala.jdk.CollectionConverters.*
 import scala.util.Try
 import cats.syntax.all.*
+import io.circe.Json
+import io.circe.parser.parse
 import org.goldenport.Consequence
 import org.goldenport.cncf.context.ExecutionContext
 import org.goldenport.cncf.i18n.{
@@ -28,8 +30,11 @@ import org.simplemodeling.textus.scraper.value.{
   ExtractRecordsRequest,
   ExtractRecordsResult,
   ExtractionFieldRule,
+  ExtractionRule,
+  FieldMergePolicy,
   FieldSourceKind,
   FieldSourceRule,
+  LinkedDetailRule,
   NormalizationRule,
   RecordFilterRule,
   RecordSelectorPolicy,
@@ -39,6 +44,9 @@ import org.simplemodeling.textus.scraper.value.{
 }
 
 private[scraper] object DomExtraction {
+  type NamedRuleResolver =
+    (String, Option[String]) => Consequence[ExtractionRule]
+
   private val _default_limit = 100
   private val _maximum_limit = 1000
   private val _context_keys = Set("locale", "timezone", "reference_date")
@@ -71,7 +79,9 @@ private[scraper] object DomExtraction {
                     "no_match",
                     s"Selector matched no elements: ${request.selector}",
                     None,
-                    Some(request.selector)
+                    Some(request.selector),
+                    None,
+                    None
                   )
                 )
               else
@@ -88,11 +98,13 @@ private[scraper] object DomExtraction {
     }
 
   def extractRecords(
-      request: ExtractRecordsRequest
+      request: ExtractRecordsRequest,
+      linkedloader: Option[String => StaticSourceLoader.Result] = None,
+      namedruleresolver: NamedRuleResolver = _unavailable_named_rule
   )(using ExecutionContext): Consequence[ExtractRecordsResult] =
     _extract_records_context(request.context).flatMap { extractioncontext =>
       given ExtractRecordsContext = extractioncontext
-      _resolve_inline_rule(request).flatMap { rule =>
+      _resolve_rule(request, namedruleresolver).flatMap { rule =>
         _validate_baseline_request(request, rule).flatMap { _ =>
           _document(request.body, request.base_url).flatMap { document =>
             _record_elements(
@@ -111,6 +123,14 @@ private[scraper] object DomExtraction {
                     sourceindex
                   )
                 }
+                .flatMap(
+                  _apply_linked_details(
+                    _,
+                    request.base_url,
+                    rule.linked_detail,
+                    linkedloader
+                  )
+                )
                 .flatMap(_apply_filters(_, rule.filters))
                 .map { filtered =>
                   val diagnostics = filtered.flatMap(_.diagnostics) ++
@@ -119,6 +139,8 @@ private[scraper] object DomExtraction {
                          ScrapeDiagnostic(
                            "no_match",
                            "Extraction rule matched no record elements",
+                           None,
+                           None,
                            None,
                            None
                          )
@@ -185,8 +207,9 @@ private[scraper] object DomExtraction {
       }
       .map(fields => Record.dataAuto(fields*))
 
-  private def _resolve_inline_rule(
-      request: ExtractRecordsRequest
+  private def _resolve_rule(
+      request: ExtractRecordsRequest,
+      namedruleresolver: NamedRuleResolver
   ): Consequence[org.simplemodeling.textus.scraper.value.ExtractionRule] =
     (request.inline_rule, request.rule_name) match {
       case (Some(_), Some(_)) =>
@@ -196,14 +219,22 @@ private[scraper] object DomExtraction {
       case (Some(rule), None) =>
         Consequence.success(rule)
       case (None, Some(name)) =>
-        Consequence.resourceInvalid(
-          s"Named extraction rule is not available in this baseline: $name"
-        )
+        namedruleresolver(name, request.rule_version)
       case (None, None) =>
         Consequence.resourceInvalid(
           "ExtractRecords requires inline_rule or rule_name"
         )
     }
+
+  private def _unavailable_named_rule(
+      name: String,
+      version: Option[String]
+  ): Consequence[ExtractionRule] = {
+    val requested = version.map(x => s" version $x").getOrElse("")
+    Consequence.resourceInvalid(
+      s"Named extraction rule resolver is unavailable: $name$requested"
+    )
+  }
 
   private def _extract_records_context(
       context: Option[Record]
@@ -258,19 +289,113 @@ private[scraper] object DomExtraction {
 
   private def _validate_baseline_request(
       request: ExtractRecordsRequest,
-      rule: org.simplemodeling.textus.scraper.value.ExtractionRule
+      rule: ExtractionRule
   )(using ExecutionContext, ExtractRecordsContext): Consequence[Unit] =
     if (request.inline_rule.nonEmpty && request.rule_version.nonEmpty)
       Consequence.resourceInvalid(
         "ExtractRecords rule_version applies only to named rules"
       )
-    else if (rule.fields.exists(_.candidates.exists(_.parameters.nonEmpty)))
+    else
+      _validate_field_sources(rule.fields.flatMap(_.candidates)) *>
+        _validate_normalizers(rule.fields.flatMap(_.normalizers)) *>
+        _validate_filters(rule.filters) *>
+        rule.linked_detail.traverse_(_validate_linked_detail(request, _))
+
+  private def _validate_linked_detail(
+      request: ExtractRecordsRequest,
+      rule: LinkedDetailRule
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Unit] = {
+    val maxpages = rule.max_pages.getOrElse(8)
+    if (request.base_url.isEmpty)
       Consequence.resourceInvalid(
-        "ExtractRecords field source parameters are not implemented in this baseline"
+        "ExtractRecords base_url is required for linked_detail"
+      )
+    else if (rule.link_field.trim.isEmpty)
+      Consequence.resourceInvalid(
+        "LinkedDetailRule.link_field must not be empty"
+      )
+    else if (rule.record_selectors.isEmpty)
+      Consequence.resourceInvalid(
+        "LinkedDetailRule.record_selectors must not be empty"
+      )
+    else if (rule.fields.isEmpty)
+      Consequence.resourceInvalid(
+        "LinkedDetailRule.fields must not be empty"
+      )
+    else if (maxpages < 1 || maxpages > 8)
+      Consequence.resourceInvalid(
+        "LinkedDetailRule.max_pages must be between 1 and 8"
+      )
+    else if (rule.allowed_path_prefixes.exists(x => !_valid_path_prefix(x)))
+      Consequence.resourceInvalid(
+        "LinkedDetailRule.allowed_path_prefixes must be absolute paths without query or fragment"
       )
     else
-      _validate_normalizers(rule.fields.flatMap(_.normalizers)) *>
+      _validate_field_sources(rule.fields.flatMap(_.candidates)) *>
+        _validate_normalizers(rule.fields.flatMap(_.normalizers)) *>
         _validate_filters(rule.filters)
+  }
+
+  private def _validate_field_sources(
+      sources: Vector[FieldSourceRule]
+  ): Consequence[Unit] =
+    sources.traverse_(_validate_field_source)
+
+  private def _validate_field_source(
+      source: FieldSourceRule
+  ): Consequence[Unit] = {
+    val allowed = source.source match {
+      case FieldSourceKind.following_siblings_text =>
+        Set("stop_selector", "max_elements", "max_chars")
+      case FieldSourceKind.json_ld_text =>
+        Set("path", "schema_type", "max_elements", "max_chars")
+      case FieldSourceKind.resolved_urls =>
+        Set("max_elements")
+      case _ => Set.empty[String]
+    }
+    val invalid = source.parameters.filterNot(x => allowed.contains(x.name))
+    if (invalid.nonEmpty)
+      Consequence.resourceInvalid(
+        s"${source.source.value} does not accept field source parameters: ${invalid.map(_.name).distinct.sorted.mkString(", ")}"
+      )
+    else
+      for {
+        _ <- _optional_single_parameter(source, "stop_selector").map(_ => ())
+        _ <- _optional_single_parameter(source, "path").map(_ => ())
+        _ <- _optional_single_parameter(source, "schema_type").map(_ => ())
+        _ <- _optional_positive_int_parameter(source, "max_elements").map(_ => ())
+        _ <- _optional_positive_int_parameter(source, "max_chars").map(_ => ())
+      } yield ()
+  }
+
+  private def _optional_single_parameter(
+      source: FieldSourceRule,
+      name: String
+  ): Consequence[Option[String]] = {
+    val values = source.parameters.filter(_.name == name).map(_.value)
+    if (values.size <= 1)
+      Consequence.success(values.headOption.map(_.trim).filter(_.nonEmpty))
+    else
+      Consequence.resourceInvalid(
+        s"${source.source.value} accepts at most one $name parameter"
+      )
+  }
+
+  private def _optional_positive_int_parameter(
+      source: FieldSourceRule,
+      name: String
+  ): Consequence[Option[Int]] =
+    _optional_single_parameter(source, name).flatMap {
+      case None => Consequence.success(None)
+      case Some(value) =>
+        value.toIntOption.filter(_ > 0) match {
+          case Some(number) => Consequence.success(Some(number))
+          case None =>
+            Consequence.resourceInvalid(
+              s"${source.source.value} $name must be a positive integer"
+            )
+        }
+    }
 
   private def _validate_normalizers(
       normalizers: Vector[NormalizationRule]
@@ -295,10 +420,12 @@ private[scraper] object DomExtraction {
       case "parse_iso_date" =>
         Consequence.resourceInvalid("parse_iso_date does not accept parameters")
       case kind @ ("parse_date" | "parse_datetime" | "parse_date_range_start" |
-          "parse_date_range_end") if normalizer.parameters.isEmpty =>
+          "parse_date_range_end" | "parse_date_or_range_start" |
+          "parse_date_or_range_end" | "remove_date_range") if normalizer.parameters.isEmpty =>
         Consequence.unit
       case kind @ ("parse_date" | "parse_datetime" | "parse_date_range_start" |
-          "parse_date_range_end") =>
+          "parse_date_range_end" | "parse_date_or_range_start" |
+          "parse_date_or_range_end" | "remove_date_range") =>
         Consequence.resourceInvalid(s"$kind does not accept parameters")
       case "empty_to_null" if normalizer.parameters.isEmpty => Consequence.unit
       case "empty_to_null" =>
@@ -451,7 +578,9 @@ private[scraper] object DomExtraction {
       fieldname: String,
       selected: SelectedFieldValue,
       normalizedvalue: Option[Any],
-      normalizers: Vector[NormalizationRule]
+      normalizers: Vector[NormalizationRule],
+      origin: String = "parent",
+      sourceurl: Option[String] = None
   ) {
     def toRecord(recordindex: Int): Record =
       _to_record(Vector("record_index" -> recordindex))
@@ -473,12 +602,14 @@ private[scraper] object DomExtraction {
         "field_name" -> fieldname,
         "source_kind" -> source.source.value,
         "raw_value" -> selected.rawvalue,
+        "origin" -> origin,
         "normalizers" -> normalizers.map(x => _normalization_kind(x))
       ) ++
         normalizedvalue.toVector.map("normalized_value" -> _) ++
         source.selector.toVector.map("selector" -> _) ++
         source.attribute_name.toVector.map("attribute_name" -> _) ++
         source.reference_field.toVector.map("reference_field" -> _) ++
+        sourceurl.toVector.map("source_url" -> _) ++
         selected.i18nprofile.toVector.map("i18n_profile" -> _) ++
         selected.locale.toVector.map(x => "locale" -> x.toLanguageTag) ++
         Option
@@ -487,6 +618,332 @@ private[scraper] object DomExtraction {
           )
           .toVector
       Record.dataAuto(fields*)
+    }
+  }
+
+  private final case class LinkedDetailPage(
+      details: Vector[ExtractedRecord],
+      diagnostics: Vector[ScrapeDiagnostic]
+  )
+
+  private final case class LinkedDetailState(
+      records: Vector[ExtractedRecord],
+      pages: Map[String, LinkedDetailPage],
+      attempted: Int
+  )
+
+  private def _apply_linked_details(
+      records: Vector[ExtractedRecord],
+      baseurl: Option[String],
+      rule: Option[LinkedDetailRule],
+      loader: Option[String => StaticSourceLoader.Result]
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[Vector[ExtractedRecord]] =
+    rule match {
+      case None => Consequence.success(records)
+      case Some(detailrule) =>
+        loader match {
+          case None =>
+            Consequence.serviceUnavailable(
+            "ExtractRecords linked_detail requires a static source loader"
+          )
+          case Some(load) =>
+            val sourcebase = baseurl.get
+            val maxpages = detailrule.max_pages.getOrElse(8)
+            records
+              .foldLeft(
+                Consequence.success(
+                  LinkedDetailState(Vector.empty, Map.empty, 0)
+                )
+              ) { (result, parent) =>
+                result.flatMap { state =>
+                  parent.record match {
+                case None =>
+                  Consequence.success(
+                    state.copy(records = state.records :+ parent)
+                  )
+                case Some(parentrecord) =>
+                  _linked_detail_url(
+                    sourcebase,
+                    parentrecord,
+                    detailrule
+                  ) match {
+                    case Left(diagnostic) =>
+                      val indexed = diagnostic.copy(
+                        record_index = Some(parent.sourceindex)
+                      )
+                      Consequence.success(
+                        state.copy(
+                          records = state.records :+ parent.copy(
+                            diagnostics = parent.diagnostics :+ indexed
+                          )
+                        )
+                      )
+                    case Right(url) =>
+                      state.pages.get(url) match {
+                        case Some(page) =>
+                          Consequence.success(
+                            state.copy(
+                              records = state.records ++
+                                _merge_linked_detail(parent, page, detailrule, url)
+                            )
+                          )
+                        case None if state.attempted >= maxpages =>
+                          val diagnostic = _linked_diagnostic(
+                            "limit_reached",
+                            s"Linked detail page limit reached: $maxpages",
+                            detailrule.link_field,
+                            url,
+                            parent.sourceindex
+                          )
+                          Consequence.success(
+                            state.copy(
+                              records = state.records :+ parent.copy(
+                                diagnostics = parent.diagnostics :+ diagnostic
+                              )
+                            )
+                          )
+                        case None =>
+                          _load_linked_detail(load, url, detailrule).map { page =>
+                            state.copy(
+                              records = state.records ++
+                                _merge_linked_detail(parent, page, detailrule, url),
+                              pages = state.pages.updated(url, page),
+                              attempted = state.attempted + 1
+                            )
+                          }
+                      }
+                  }
+                  }
+                }
+              }
+              .map(_.records)
+        }
+    }
+
+  private def _linked_detail_url(
+      baseurl: String,
+      record: Record,
+      rule: LinkedDetailRule
+  ): Either[ScrapeDiagnostic, String] =
+    _filter_values(record, rule.link_field).headOption match {
+      case None =>
+        Left(
+          ScrapeDiagnostic(
+            "field_missing",
+            s"Linked detail field has no value: ${rule.link_field}",
+            Some(rule.link_field),
+            None,
+            None,
+            None
+          )
+        )
+      case Some(candidate) =>
+        _same_origin_url(baseurl, candidate, rule.allowed_path_prefixes)
+          .leftMap { message =>
+            ScrapeDiagnostic(
+              "source_error",
+              message,
+              Some(rule.link_field),
+              None,
+              None,
+              None
+            )
+          }
+    }
+
+  private def _same_origin_url(
+      baseurl: String,
+      candidate: String,
+      allowedpaths: Vector[String]
+  ): Either[String, String] =
+    try {
+      val base = URI.create(baseurl)
+      val resolved = base.resolve(candidate)
+      val scheme = Option(resolved.getScheme).map(_.toLowerCase(Locale.ROOT))
+      val sameorigin =
+        scheme.exists(x => x == "http" || x == "https") &&
+          scheme == Option(base.getScheme).map(_.toLowerCase(Locale.ROOT)) &&
+          Option(resolved.getHost).map(_.toLowerCase(Locale.ROOT)) ==
+            Option(base.getHost).map(_.toLowerCase(Locale.ROOT)) &&
+          _effective_port(resolved) == _effective_port(base)
+      val path = Option(resolved.getRawPath).filter(_.nonEmpty).getOrElse("/")
+      val allowed = allowedpaths.isEmpty || allowedpaths.exists(path.startsWith)
+      if (!sameorigin)
+        Left("Linked detail URL must use the base URL origin")
+      else if (!allowed)
+        Left("Linked detail URL path is outside the configured prefixes")
+      else
+        Right(resolved.toString)
+    } catch {
+      case _: IllegalArgumentException => Left("Linked detail URL is invalid")
+    }
+
+  private def _effective_port(uri: URI): Int =
+    if (uri.getPort >= 0) uri.getPort
+    else if (Option(uri.getScheme).exists(_.equalsIgnoreCase("https"))) 443
+    else 80
+
+  private def _load_linked_detail(
+      loader: String => StaticSourceLoader.Result,
+      url: String,
+      rule: LinkedDetailRule
+  )(using ExecutionContext, ExtractRecordsContext): Consequence[LinkedDetailPage] =
+    loader(url) match {
+      case StaticSourceLoader.Failed(kind, message) =>
+        Consequence.success(
+          LinkedDetailPage(
+            Vector.empty,
+            Vector(
+              ScrapeDiagnostic(
+                kind.name,
+                _bounded_diagnostic_message(message),
+                Some(rule.link_field),
+                None,
+                Some(url),
+                None
+              )
+            )
+          )
+        )
+      case StaticSourceLoader.Loaded(_, status, _) if status < 200 || status >= 300 =>
+        Consequence.success(
+          LinkedDetailPage(
+            Vector.empty,
+            Vector(
+              ScrapeDiagnostic(
+                "source_error",
+                s"Linked detail source returned HTTP $status",
+                Some(rule.link_field),
+                None,
+                Some(url),
+                None
+              )
+            )
+          )
+        )
+      case StaticSourceLoader.Loaded(_, _, body) =>
+        _document(body, Some(url)).flatMap { document =>
+          _record_elements(
+            document,
+            rule.record_selectors,
+            rule.selector_policy
+          ).flatMap { elements =>
+            elements.zipWithIndex
+              .traverse { case (element, sourceindex) =>
+                _extract_record(
+                  document,
+                  element,
+                  Some(url),
+                  rule.fields,
+                  sourceindex
+                )
+              }
+              .flatMap(_apply_filters(_, rule.filters))
+              .map { extracted =>
+                val accepteddetails = extracted.filter(_.record.nonEmpty).map { detail =>
+                  detail.copy(
+                    provenance = detail.provenance.map(
+                      _.copy(origin = "linked_detail", sourceurl = Some(url))
+                    )
+                  )
+                }
+                val diagnostics = extracted.flatMap(_.diagnostics)
+                if (accepteddetails.nonEmpty)
+                  LinkedDetailPage(accepteddetails, diagnostics)
+                else
+                  LinkedDetailPage(
+                    Vector.empty,
+                    diagnostics :+ ScrapeDiagnostic(
+                      "parse_error",
+                      "Linked detail page produced no accepted records",
+                      Some(rule.link_field),
+                      Some(rule.record_selectors.mkString(",")),
+                      Some(url),
+                      None
+                    )
+                  )
+              }
+          }
+        }
+    }
+
+  private def _merge_linked_detail(
+      parent: ExtractedRecord,
+      page: LinkedDetailPage,
+      rule: LinkedDetailRule,
+      url: String
+  ): Vector[ExtractedRecord] = {
+    val diagnostics = page.diagnostics.map(
+      _.copy(source_url = Some(url), record_index = Some(parent.sourceindex))
+    )
+    parent.record match {
+      case Some(parentrecord) if page.details.nonEmpty =>
+        page.details.flatMap { detail =>
+          detail.record.map { detailrecord =>
+            val (record, provenance) =
+              if (rule.merge_policy == FieldMergePolicy.detail_overrides) {
+                val detailkeys = detailrecord.keySet
+                (
+                  _overlay_record(parentrecord, detailrecord),
+                  parent.provenance.filterNot(x => detailkeys.contains(x.fieldname)) ++
+                    detail.provenance
+                )
+              } else {
+                val parentkeys = parentrecord.keySet
+                (
+                  _overlay_record(detailrecord, parentrecord),
+                  detail.provenance.filterNot(x => parentkeys.contains(x.fieldname)) ++
+                    parent.provenance
+                )
+              }
+            parent.copy(
+              record = Some(record),
+              provenance = provenance,
+              diagnostics = parent.diagnostics ++ diagnostics
+            )
+          }
+        }
+      case _ =>
+        Vector(parent.copy(diagnostics = parent.diagnostics ++ diagnostics))
+    }
+  }
+
+  private def _overlay_record(base: Record, overlay: Record): Record =
+    overlay.fields.foldLeft(base) { (result, field) =>
+      result.upsertSingle(field.key, field.value.single)
+    }
+
+  private def _linked_diagnostic(
+      kind: String,
+      message: String,
+      fieldname: String,
+      sourceurl: String,
+      recordindex: Int
+  ): ScrapeDiagnostic =
+    ScrapeDiagnostic(
+      kind,
+      message,
+      Some(fieldname),
+      None,
+      Some(sourceurl),
+      Some(recordindex)
+    )
+
+  private def _bounded_diagnostic_message(message: String): String =
+    message.replaceAll("\\s+", " ").trim.take(512)
+
+  private def _valid_path_prefix(value: String): Boolean = {
+    val candidate = value.trim
+    try {
+      val uri = URI.create(candidate)
+      candidate.startsWith("/") &&
+        Option(uri.getScheme).isEmpty &&
+        Option(uri.getRawAuthority).isEmpty &&
+        Option(uri.getRawQuery).isEmpty &&
+        Option(uri.getRawFragment).isEmpty &&
+        Option(uri.getRawPath).contains(candidate)
+    } catch {
+      case _: IllegalArgumentException => false
     }
   }
 
@@ -515,26 +972,43 @@ private[scraper] object DomExtraction {
               currentrecord,
               field.candidates
             ).flatMap { selected =>
-              _apply_normalizers(selected.map(_.value), field.normalizers).map(
-                selected -> _
-              )
+              _apply_normalizers(selected.map(_.value), field.normalizers)
+                .map(value => (selected, value, Option.empty[ScrapeDiagnostic]))
+                .recoverWith { conclusion =>
+                  Consequence.success((
+                    selected,
+                    None,
+                    Some(ScrapeDiagnostic(
+                      "normalization_error",
+                      _bounded_diagnostic_message(conclusion.display),
+                      Some(field.name),
+                      selected.flatMap(_.source.selector),
+                      None,
+                      None
+                    ))
+                  ))
+                }
             }.map {
-              case (selected, Some(value)) =>
+              case (selected, Some(value), diagnostic) =>
                 val provenance = selected.map(
                   FieldProvenance(field.name, _, Some(value), field.normalizers)
                 )
                 (
                   current :+ (field.name -> value),
                   currentprovenance ++ provenance,
-                  currentdiagnostics,
+                  currentdiagnostics ++ diagnostic,
                   currentrejected
                 )
-              case (selected, None) if field.required.contains(true) =>
-                val diagnostic = ScrapeDiagnostic(
-                  "field_missing",
-                  s"Required field has no value: ${field.name}",
-                  Some(field.name),
-                  None
+              case (selected, None, normalizationdiagnostic) if field.required.contains(true) =>
+                val diagnostic = normalizationdiagnostic.getOrElse(
+                  ScrapeDiagnostic(
+                    "field_missing",
+                    s"Required field has no value: ${field.name}",
+                    Some(field.name),
+                    None,
+                    None,
+                    None
+                  )
                 )
                 val provenance = selected.map(
                   FieldProvenance(field.name, _, None, field.normalizers)
@@ -545,14 +1019,14 @@ private[scraper] object DomExtraction {
                   currentdiagnostics :+ diagnostic,
                   true
                 )
-              case (selected, None) =>
+              case (selected, None, diagnostic) =>
                 val provenance = selected.map(
                   FieldProvenance(field.name, _, None, field.normalizers)
                 )
                 (
                   current,
                   currentprovenance ++ provenance,
-                  currentdiagnostics,
+                  currentdiagnostics ++ diagnostic,
                   currentrejected
                 )
             }
@@ -679,6 +1153,46 @@ private[scraper] object DomExtraction {
             None
           )
         )
+      case FieldSourceKind.following_siblings_text =>
+        for {
+          stopselector <- _optional_single_parameter(source, "stop_selector")
+          maxelements <- _optional_positive_int_parameter(source, "max_elements")
+          maxchars <- _optional_positive_int_parameter(source, "max_chars")
+          values <- _following_siblings_text(element, stopselector, maxelements)
+        } yield _bounded_joined_text(values, maxchars)
+      case FieldSourceKind.json_ld_text =>
+        for {
+          path <- _optional_single_parameter(source, "path")
+          schematype <- _optional_single_parameter(source, "schema_type")
+          maxelements <- _optional_positive_int_parameter(source, "max_elements")
+          maxchars <- _optional_positive_int_parameter(source, "max_chars")
+          targets <- _targets(
+            document,
+            source.selector.orElse(Some("script[type=application/ld+json]"))
+          )
+        } yield {
+          val values = targets.flatMap { target =>
+            val raw = Option(target.data()).filter(_.nonEmpty).getOrElse(target.html())
+            path match {
+              case Some(jsonpath) =>
+                _json_ld_values(raw, jsonpath, schematype)
+              case None =>
+                Vector(raw)
+            }
+          }
+          _bounded_values(values, maxelements.orElse(Some(1)), maxchars)
+        }
+      case FieldSourceKind.resolved_urls =>
+        for {
+          maxelements <- _optional_positive_int_parameter(source, "max_elements")
+          targets <- _targets(element, source.selector)
+        } yield _bounded_values(
+          _attributes(targets, source.attribute_name, resolved = true, baseurl)
+            .filter(_.nonEmpty)
+            .distinct,
+          maxelements,
+          None
+        )
       case kind =>
         _targets(element, source.selector).map { targets =>
           val values = kind match {
@@ -730,7 +1244,8 @@ private[scraper] object DomExtraction {
   private def _is_display_text_source(source: FieldSourceKind): Boolean =
     source match {
       case FieldSourceKind.text | FieldSourceKind.own_text |
-          FieldSourceKind.page_title | FieldSourceKind.constant_value => true
+          FieldSourceKind.page_title | FieldSourceKind.following_siblings_text |
+          FieldSourceKind.constant_value => true
       case _ => false
     }
 
@@ -851,6 +1366,18 @@ private[scraper] object DomExtraction {
         FlexibleDateTimeParser
           .parseDateRange(text, _date_time_context)
           .map(range => Some(range.end.toString))
+      case "parse_date_or_range_start" =>
+        FlexibleDateTimeParser
+          .parseDateOrRangeBoundary(text, _date_time_context, start = true)
+          .map(date => Some(date.toString))
+      case "parse_date_or_range_end" =>
+        FlexibleDateTimeParser
+          .parseDateOrRangeBoundary(text, _date_time_context, start = false)
+          .map(date => Some(date.toString))
+      case "remove_date_range" =>
+        FlexibleDateTimeParser
+          .removeDateRange(text, _date_time_context)
+          .map(Some(_))
       case "empty_to_null" =>
         Consequence.success(Option(text).filter(_.nonEmpty))
       case other =>
@@ -1104,6 +1631,8 @@ private[scraper] object DomExtraction {
               "record_rejected",
               s"Record rejected by $kind filter",
               Some(fieldname),
+              None,
+              None,
               None
             )
           }
@@ -1121,6 +1650,8 @@ private[scraper] object DomExtraction {
               "record_rejected",
               s"Record rejected by $kind filter",
               Some(fieldname),
+              None,
+              None,
               None
             )
           }
@@ -1138,6 +1669,8 @@ private[scraper] object DomExtraction {
               "record_rejected",
               s"Record rejected by $kind filter",
               Some(fieldname),
+              None,
+              None,
               None
             )
           }
@@ -1155,6 +1688,8 @@ private[scraper] object DomExtraction {
               "record_rejected",
               "Record rejected by include_length filter",
               Some(fieldname),
+              None,
+              None,
               None
             )
           }
@@ -1379,9 +1914,14 @@ private[scraper] object DomExtraction {
     attributename.toVector.flatMap { name =>
       elements.map { element =>
         if (resolved) {
-          val absolute = element.absUrl(name)
-          if (absolute.nonEmpty) absolute
-          else _resolve_url(baseurl, element.attr(name)).getOrElse("")
+          val raw = element.attr(name)
+          if (raw.trim.isEmpty)
+            ""
+          else {
+            val absolute = element.absUrl(name)
+            if (absolute.nonEmpty) absolute
+            else _resolve_url(baseurl, raw).getOrElse("")
+          }
         } else {
           element.attr(name)
         }
@@ -1447,6 +1987,64 @@ private[scraper] object DomExtraction {
     }
   }
 
+  private def _json_ld_values(
+      source: String,
+      path: String,
+      schematype: Option[String]
+  ): Vector[Any] =
+    parse(source).toOption.toVector
+      .flatMap(_json_ld_nodes)
+      .filter(node => schematype.forall(_json_ld_type(node, _)))
+      .flatMap(node => _json_path(node, path))
+      .flatMap(_json_scalar)
+
+  private def _json_ld_nodes(source: Json): Vector[Json] =
+    source.asArray match {
+      case Some(values) => values.toVector.flatMap(_json_ld_nodes)
+      case None =>
+        source.asObject match {
+          case Some(value) =>
+            val graph = value("@graph").toVector.flatMap(
+              _.asArray.toVector.flatten.flatMap(_json_ld_nodes)
+            )
+            source +: graph
+          case None => Vector.empty
+        }
+    }
+
+  private def _json_ld_type(source: Json, expected: String): Boolean =
+    source.hcursor.get[String]("@type").toOption.exists(
+      _.equalsIgnoreCase(expected)
+    ) || source.hcursor.get[Vector[String]]("@type").toOption.exists(
+      _.exists(_.equalsIgnoreCase(expected))
+    )
+
+  private def _json_path(source: Json, path: String): Vector[Json] =
+    path.split("\\.").toVector.map(_.trim).filter(_.nonEmpty)
+      .foldLeft(Vector(source)) { (values, name) =>
+        values.flatMap { value =>
+          value.asObject.flatMap(_(name)).toVector.flatMap { selected =>
+            selected.asArray.map(_.toVector).getOrElse(Vector(selected))
+          }
+        }
+      }
+
+  private def _json_scalar(source: Json): Vector[Any] =
+    source.asString.toVector ++
+      source.asNumber.map(_.toString).toVector ++
+      source.asBoolean.map(_.toString).toVector
+
+  private def _bounded_joined_text(
+      values: Vector[String],
+      maxchars: Option[Int]
+  ): Option[Any] =
+    Option(
+      HtmlPageExtractor.compactText(
+        values.mkString(" "),
+        maxchars.getOrElse(Int.MaxValue)
+      )
+    ).filter(_.nonEmpty)
+
   private def _window[A](
       values: Vector[A],
       offset: Option[Int],
@@ -1469,7 +2067,9 @@ private[scraper] object DomExtraction {
           "limit_reached",
           s"Result window returned $returned of $available available records",
           None,
-          selector
+          selector,
+          None,
+          None
         )
       )
       .toVector

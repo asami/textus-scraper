@@ -1,0 +1,91 @@
+{
+  "rules": [
+    {
+      "name": "generic-event",
+      "version": "1",
+      "default": true,
+      "record_selectors": [
+        "article.event",
+        "article.exhibition",
+        ".event",
+        ".exhibition"
+      ],
+      "selector_policy": "first_non_empty",
+      "fields": [
+        {
+          "name": "title",
+          "required": true,
+          "candidates": [
+            {
+              "source": "text",
+              "selector": "h1,h2,h3,.title,.event-title,.exhibition-title"
+            }
+          ],
+          "normalizers": []
+        },
+        {
+          "name": "period_start",
+          "required": true,
+          "candidates": [
+            {
+              "source": "text",
+              "selector": ".period,.date,[data-period]"
+            }
+          ],
+          "normalizers": [
+            {
+              "kind": "parse_date_range_start",
+              "parameters": []
+            }
+          ]
+        },
+        {
+          "name": "period_end",
+          "required": true,
+          "candidates": [
+            {
+              "source": "text",
+              "selector": ".period,.date,[data-period]"
+            }
+          ],
+          "normalizers": [
+            {
+              "kind": "parse_date_range_end",
+              "parameters": []
+            }
+          ]
+        },
+        {
+          "name": "source_url",
+          "required": false,
+          "candidates": [
+            {
+              "source": "resolved_url",
+              "selector": "a[href]",
+              "attribute_name": "href"
+            }
+          ],
+          "normalizers": []
+        },
+        {
+          "name": "description",
+          "required": false,
+          "candidates": [
+            {
+              "source": "text",
+              "selector": ".description,.summary,.lead"
+            }
+          ],
+          "normalizers": []
+        }
+      ],
+      "filters": [],
+      "deduplicate_fields": [
+        "source_url",
+        "title",
+        "period_start",
+        "period_end"
+      ]
+    }
+  ]
+}

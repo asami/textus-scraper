@@ -72,8 +72,27 @@ and `exclude_url_host` compare
 resolved URLs with one exact canonical DNS host. `include_url_path_prefix` and
 `exclude_url_path_prefix` compare the raw path with one literal prefix. Filter
 rules may add ordered OR alternatives through repeated `value` parameters.
-Other parameter names fail explicitly. Named rule resolution, other
-normalizers, other filters, and linked-detail merge are not yet available.
+Other parameter names fail explicitly. High-level fields can also read bounded
+following-sibling section text and page JSON-LD through
+`following_siblings_text` and `json_ld_text`. JSON-LD sources may use
+`schema_type` and a dot-separated `path` to project scalar values from root
+objects, arrays, or `@graph`; omitting `path` returns bounded raw JSON text.
+
+Named rules use `rule_name` and optional `rule_version`. The selected component
+instance first resolves the JSON catalog in
+`textus.scraper.extraction-rules`, then packaged CAR rules. Each catalog entry
+is a complete rule with `name`, `version`, and optional `default`; inline and
+named rules are never merged. The packaged `generic-event` version `1` rule is
+the initial default event rule.
+
+An extraction rule may declare one bounded `linked_detail` step. It reads a URL
+field from each parent record, follows only same-origin HTTP(S) URLs under the
+configured path prefixes, applies detail selectors and fields through the same
+engine, and merges with `detail_overrides` or `parent_overrides` precedence.
+When one linked page yields several accepted detail records, the parent expands
+to one merged output record per detail record.
+Failed detail pages retain their parent records and add structured diagnostics.
+Dynamic rendering remains an explicit separate `RenderPage` call.
 
 `include_length` retains a record when any value of the selected field has an
 inclusive Unicode code-point length between optional non-negative `min` and
@@ -81,7 +100,11 @@ inclusive Unicode code-point length between optional non-negative `min` and
 
 ### ExtractEvents
 
-Provides the structured event extraction boundary. Application-specific domain
+Provides a typed event facade over `ExtractRecords`. Compatibility selectors
+become record selectors in one framework-owned inline rule; title, period,
+source URL, description, date normalization, deduplication, and diagnostics use
+the same generic engine. The operation parses supplied `body`, or fetches `url`
+through the CNCF HTTP DSL when no body is supplied. Application-specific domain
 validation and persistence remain in the calling component.
 
 ## Assembly

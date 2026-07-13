@@ -9,7 +9,7 @@ lazy val root = project
   .settings(
     organization := "org.textus",
     name := "textus-scraper",
-    version := "0.1.0",
+    version := "0.1.1-SNAPSHOT",
 
     scalaVersion := "3.3.8",
     useCoursier := false,
@@ -28,7 +28,7 @@ lazy val root = project
     cozyDelegateCommand := Seq("cozy"),
     cozyManifestMetadata ++= Map(
       "name" -> "textus-scraper",
-      "version" -> "0.1.0",
+      "version" -> "0.1.1-SNAPSHOT",
       "component" -> "textus-scraper",
       "boundedContext" -> "scraper",
       "domain" -> "scraping"

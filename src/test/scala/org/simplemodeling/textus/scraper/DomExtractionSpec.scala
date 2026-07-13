@@ -25,6 +25,94 @@ final class DomExtractionSpec
   }
 
   "Textus Scraper DOM extraction" should {
+    "collect bounded resolved URLs from one record" in {
+      val html =
+        """<html><body><article>
+          |<a href="/event/1">Event</a>
+          |<a href="https://museum.example/exhibitions">Museum</a>
+          |<a href="https://museum.example/exhibitions">Duplicate</a>
+          |</article></body></html>""".stripMargin
+      val rule = ExtractionRule(
+        Some("resolved-urls"),
+        Some("1"),
+        Vector("article"),
+        RecordSelectorPolicy.first_non_empty,
+        Vector(
+          ExtractionFieldRule(
+            "links",
+            Some(true),
+            Vector(FieldSourceRule(
+              FieldSourceKind.resolved_urls,
+              Some("a[href]"),
+              Some("href"),
+              None,
+              None,
+              Vector(RuleParameter("max_elements", "8"))
+            )),
+            Vector.empty
+          )
+        ),
+        Vector.empty,
+        Vector.empty,
+        None
+      )
+
+      val request = ExtractRecordsRequest(
+        html,
+        Some("https://www.museum.or.jp/event/"),
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+      val result = _success(DomExtraction.extractRecords(request))
+
+      result.records should have size 1
+      result.records.head.getAny("links") shouldBe Some(Vector(
+        "https://www.museum.or.jp/event/1",
+        "https://museum.example/exhibitions"
+      ))
+    }
+
+    "fall through when a resolved URL source targets an element without the attribute" in {
+      val rule = ExtractionRule(
+        Some("resolved-url-fallback"),
+        Some("1"),
+        Vector("article"),
+        RecordSelectorPolicy.first_non_empty,
+        Vector(ExtractionFieldRule(
+          "source_url",
+          Some(true),
+          Vector(
+            FieldSourceRule(FieldSourceKind.resolved_url, None, Some("href"), None, None, Vector.empty),
+            FieldSourceRule(FieldSourceKind.resolved_url, Some("a[href]"), Some("href"), None, None, Vector.empty)
+          ),
+          Vector.empty
+        )),
+        Vector.empty,
+        Vector.empty,
+        None
+      )
+      val request = ExtractRecordsRequest(
+        "<article><a href='/event/42'>Event</a></article>",
+        Some("https://www.museum.or.jp/event/"),
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      val result = _success(DomExtraction.extractRecords(request))
+
+      result.records.head.getString("source_url") shouldBe Some(
+        "https://www.museum.or.jp/event/42"
+      )
+    }
+
     "project representative exhibition cards into CNCF records" in {
       Given(
         "museum HTML with repeated exhibition cards and relative detail links"
@@ -305,7 +393,8 @@ final class DomExtractionSpec
           )
         ),
         filters = Vector.empty,
-        deduplicate_fields = Vector("source_url")
+        deduplicate_fields = Vector("source_url"),
+        linked_detail = None
       )
       val request = ExtractRecordsRequest(
         _museum_html,
@@ -360,7 +449,8 @@ final class DomExtractionSpec
           )
         ),
         Vector.empty,
-        Vector.empty
+        Vector.empty,
+        None
       )
       val request = ExtractRecordsRequest(
         "<article><h2>  ＡＲＴ１２３　ﾊﾝｶｸ  </h2></article>",
@@ -393,6 +483,108 @@ final class DomExtractionSpec
       )
     }
 
+    "use sibling sections and JSON-LD through high-level field rules" in {
+      Given("an exhibition heading followed by detail paragraphs and page JSON-LD")
+      val html =
+        """
+          |<html><body>
+          |  <h2 class="exhibition">Current exhibition</h2>
+          |  <p>Gallery 1</p>
+          |  <p>July 1 - September 30, 2026</p>
+          |  <h2 class="section-end">Access</h2>
+          |  <script type="application/ld+json">{"@type":"ExhibitionEvent","name":"Structured exhibition"}</script>
+          |</body></html>
+          |""".stripMargin
+      val rule = ExtractionRule(
+        Some("section-and-json-ld"),
+        Some("1"),
+        Vector("h2.exhibition"),
+        RecordSelectorPolicy.first_non_empty,
+        Vector(
+          ExtractionFieldRule(
+            "section_text",
+            Some(true),
+            Vector(
+              FieldSourceRule(
+                FieldSourceKind.following_siblings_text,
+                None,
+                None,
+                None,
+                None,
+                Vector(
+                  RuleParameter("stop_selector", "h2"),
+                  RuleParameter("max_elements", "4"),
+                  RuleParameter("max_chars", "200")
+                )
+              )
+            ),
+            Vector.empty
+          ),
+          ExtractionFieldRule(
+            "json_ld",
+            Some(true),
+            Vector(
+              FieldSourceRule(
+                FieldSourceKind.json_ld_text,
+                None,
+                None,
+                None,
+                None,
+                Vector(RuleParameter("max_chars", "200"))
+              )
+            ),
+            Vector.empty
+          ),
+          ExtractionFieldRule(
+            "json_ld_name",
+            Some(true),
+            Vector(
+              FieldSourceRule(
+                FieldSourceKind.json_ld_text,
+                None,
+                None,
+                None,
+                None,
+                Vector(
+                  RuleParameter("path", "name"),
+                  RuleParameter("schema_type", "ExhibitionEvent")
+                )
+              )
+            ),
+            Vector.empty
+          )
+        ),
+        Vector.empty,
+        Vector.empty,
+        None
+      )
+      val request = ExtractRecordsRequest(
+        html,
+        Some("https://museum.example/exhibitions/"),
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords evaluates the reusable high-level sources")
+      val result = _success(DomExtraction.extractRecords(request))
+
+      Then("the bounded section and structured page data are returned")
+      result.records should have size 1
+      result.records.head.getString("section_text") shouldBe Some(
+        "Gallery 1 July 1 - September 30, 2026"
+      )
+      result.records.head.getString("json_ld") shouldBe Some(
+        "{\"@type\":\"ExhibitionEvent\",\"name\":\"Structured exhibition\"}"
+      )
+      result.records.head.getString("json_ld_name") shouldBe Some(
+        "Structured exhibition"
+      )
+    }
+
     "align field provenance after deduplication and paging" in {
       Given("duplicate source records followed by one distinct exhibition")
       val rule = ExtractionRule(
@@ -418,7 +610,8 @@ final class DomExtractionSpec
           )
         ),
         Vector.empty,
-        Vector("title")
+        Vector("title"),
+        None
       )
       val request = ExtractRecordsRequest(
         """
@@ -515,6 +708,65 @@ final class DomExtractionSpec
       rejectedprovenance.getAny("normalized_value") shouldBe None
       rejectedprovenance.getAny("rejection_kinds") shouldBe Some(
         Vector("field_missing")
+      )
+    }
+
+    "isolate normalization failures to the affected field" in {
+      Given("a record with a valid title but no parseable optional date")
+      val periodfield = ExtractionFieldRule(
+        "period_start",
+        None,
+        Vector(
+          FieldSourceRule(
+            FieldSourceKind.text,
+            None,
+            None,
+            None,
+            None,
+            Vector.empty
+          )
+        ),
+        Vector(NormalizationRule("parse_date_range_start", Vector.empty))
+      )
+      val rule = _title_rule(Vector.empty).copy(
+        fields = _title_rule(Vector.empty).fields :+ periodfield
+      )
+      val request = ExtractRecordsRequest(
+        "<article><h2>Current exhibition</h2></article>",
+        None,
+        Some(rule),
+        None,
+        None,
+        None,
+        None,
+        None
+      )
+
+      When("ExtractRecords normalizes the optional field")
+      val optionalresult = _success(DomExtraction.extractRecords(request))
+
+      Then("the record survives with a bounded normalization diagnostic")
+      optionalresult.records.flatMap(_.getString("title")) shouldBe Vector(
+        "Current exhibition"
+      )
+      optionalresult.records.head.getAny("period_start") shouldBe None
+      optionalresult.diagnostics.map(_.kind) should contain(
+        "normalization_error"
+      )
+
+      When("the same unparseable field is required")
+      val requiredresult = _success(
+        DomExtraction.extractRecords(
+          request.copy(inline_rule = Some(rule.copy(
+            fields = rule.fields.init :+ periodfield.copy(required = Some(true))
+          )))
+        )
+      )
+
+      Then("only that record is rejected and the normalization failure remains visible")
+      requiredresult.records shouldBe empty
+      requiredresult.diagnostics.map(_.kind) should contain(
+        "normalization_error"
       )
     }
 
@@ -739,7 +991,8 @@ final class DomExtractionSpec
           )
         ),
         Vector.empty,
-        Vector.empty
+        Vector.empty,
+        None
       )
       val request = ExtractRecordsRequest(
         "<article><time datetime='2026-07-13'/></article>" +
@@ -806,7 +1059,8 @@ final class DomExtractionSpec
           )
         ),
         Vector.empty,
-        Vector.empty
+        Vector.empty,
+        None
       )
       val request = ExtractRecordsRequest(
         """
@@ -843,7 +1097,7 @@ final class DomExtractionSpec
       record.getString("opens_at") shouldBe Some("2026-07-13T15:30:00+09:00")
     }
 
-    "reject malformed date values and parameterized date rules" in {
+    "diagnose malformed date values and reject parameterized date rules" in {
       Given("invalid source data and date normalizers with parameters")
       val valuerule = _title_rule(
         Vector(NormalizationRule("parse_iso_date", Vector.empty))
@@ -884,16 +1138,16 @@ final class DomExtractionSpec
         request.copy(inline_rule = Some(flexibleparameterrule))
       )
 
-      Then("both failures remain structured without exposing the source value")
-      valueresult shouldBe a[Consequence.Failure[_]]
+      Then("data errors stay record-local while invalid rule definitions fail")
+      val parsedvalueresult = _success(valueresult)
+      parsedvalueresult.records shouldBe empty
+      parsedvalueresult.diagnostics.map(_.kind) should contain("normalization_error")
+      parsedvalueresult.diagnostics.map(_.message).mkString(" ") should include(
+        "parse_iso_date requires an ISO date or date-time"
+      )
+      parsedvalueresult.diagnostics.map(_.message).mkString(" ") should not include "2026-07-13garbage"
       parameterresult shouldBe a[Consequence.Failure[_]]
       flexibleparameterresult shouldBe a[Consequence.Failure[_]]
-      val valuemessage = valueresult
-        .asInstanceOf[Consequence.Failure[_]]
-        .conclusion
-        .display
-      valuemessage should include("parse_iso_date requires an ISO date or date-time")
-      valuemessage should not include "2026-07-13garbage"
       parameterresult
         .asInstanceOf[Consequence.Failure[_]]
         .conclusion
@@ -1446,7 +1700,8 @@ final class DomExtractionSpec
             Vector.empty
           )
         ),
-        Vector.empty
+        Vector.empty,
+        None
       )
       val request = ExtractRecordsRequest(
         """<article><a href="/news/notice">Notice</a></article>
@@ -1503,7 +1758,8 @@ final class DomExtractionSpec
             Vector.empty
           )
         ),
-        Vector.empty
+        Vector.empty,
+        None
       )
       val request = ExtractRecordsRequest(
         """<article><a href="/news/notice">Notice</a></article>
@@ -1678,7 +1934,8 @@ final class DomExtractionSpec
         RecordSelectorPolicy.union,
         Vector.empty,
         Vector.empty,
-        Vector.empty
+        Vector.empty,
+        None
       )
       val request = ExtractRecordsRequest(
         "<html/>",
@@ -1826,7 +2083,8 @@ final class DomExtractionSpec
         )
       ),
       filters,
-      Vector.empty
+      Vector.empty,
+      None
     )
 
   private val _museum_html =

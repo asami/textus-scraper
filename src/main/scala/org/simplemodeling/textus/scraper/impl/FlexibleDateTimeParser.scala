@@ -27,14 +27,18 @@ private[scraper] object FlexibleDateTimeParser {
       day: Int
   )
 
+  private val _weekday = raw"""(?:\s*[\(（\[［][^\)）\]］]*[\)）\]］])?"""
+  private val _range_separator = raw"""(?:[-－ー–—~〜～]|から|(?i:to))"""
   private val _japanese_range =
-    raw"""(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日(?:\s*[\(（][^\)）]*[\)）])?\s*(?:[-–—〜～]|から)\s*(?:(\d{4})年\s*)?(\d{1,2})月\s*(\d{1,2})日""".r
+    raw"""(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日${_weekday}\s*${_range_separator}\s*(?:(\d{4})年\s*)?(\d{1,2})月\s*(\d{1,2})日${_weekday}""".r
   private val _numeric_range =
-    raw"""(\d{4})[./-](\d{1,2})[./-](\d{1,2})\s*(?:[-–—〜～]|(?i:to))\s*(?:(\d{4})[./-])?(\d{1,2})[./-](\d{1,2})""".r
+    raw"""(\d{4})[./-](\d{1,2})[./-](\d{1,2})${_weekday}\s*${_range_separator}\s*(?:(\d{4})[./-])?(\d{1,2})[./-](\d{1,2})${_weekday}""".r
   private val _english_range =
-    raw"""(?i)([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*[\(（][^\)）]*[\)）])?,?\s+(\d{4})\s*(?:[-–—〜～]|to)\s*([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*[\(（][^\)）]*[\)）])?(?:,?\s+(\d{4}))?""".r
+    raw"""(?i)([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?${_weekday},?\s+(\d{4})${_weekday}\s*${_range_separator}\s*([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?${_weekday}(?:,?\s+(\d{4}))?${_weekday}""".r
   private val _english_day_first_range =
-    raw"""(?i)(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)\s+(\d{4})\s*(?:[-–—〜～]|to)\s*(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)(?:\s+(\d{4}))?""".r
+    raw"""(?i)(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)\s+(\d{4})${_weekday}\s*${_range_separator}\s*(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)(?:\s+(\d{4}))?${_weekday}""".r
+  private val _english_end_year_range =
+    raw"""(?i)([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?${_weekday}\s*${_range_separator}\s*([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?${_weekday},?\s+(\d{4})${_weekday}""".r
   private val _japanese_date =
     raw"""(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日""".r
   private val _japanese_date_without_year =
@@ -170,6 +174,14 @@ private[scraper] object FlexibleDateTimeParser {
         .orElse(_matched_range(_english_range, text, context, _english_range_parts))
         .orElse(
           _matched_range(
+            _english_end_year_range,
+            text,
+            context,
+            _english_end_year_range_parts
+          )
+        )
+        .orElse(
+          _matched_range(
             _english_day_first_range,
             text,
             context,
@@ -183,6 +195,58 @@ private[scraper] object FlexibleDateTimeParser {
           "parse_date_range could not identify a supported unambiguous date range"
         )
       )
+  }
+
+  def parseDateOrRangeBoundary(
+      source: String,
+      context: Context,
+      start: Boolean
+  ): Consequence[LocalDate] =
+    parseDateRange(source, context).toOption
+      .map(range => if (start) range.start else range.end)
+      .orElse(
+        parseDateTime(source, context).toOption.map(
+          _.atZoneSameInstant(context.timezone).toLocalDate
+        )
+      )
+      .orElse(parseDate(source, context).toOption)
+      .map(Consequence.success)
+      .getOrElse(
+        Consequence.resourceInvalid(
+          "parse_date_or_range could not identify a supported date or date range"
+        )
+      )
+
+  def removeDateRange(
+      source: String,
+      context: Context
+  ): Consequence[String] = {
+    val text = source.trim
+    val matched =
+      _matched_range_source(_japanese_range, text, context, _japanese_range_parts)
+        .orElse(_matched_range_source(_numeric_range, text, context, _numeric_range_parts))
+        .orElse(_matched_range_source(_english_range, text, context, _english_range_parts))
+        .orElse(_matched_range_source(
+          _english_end_year_range,
+          text,
+          context,
+          _english_end_year_range_parts
+        ))
+        .orElse(_matched_range_source(
+          _english_day_first_range,
+          text,
+          context,
+          _english_day_first_range_parts
+        ))
+    matched
+      .map { range =>
+        Consequence.success(
+          (text.take(range.start) + " " + text.drop(range.end))
+            .replaceAll("\\s+", " ")
+            .trim
+        )
+      }
+      .getOrElse(Consequence.success(text))
   }
 
   def parseDateTime(
@@ -285,6 +349,18 @@ private[scraper] object FlexibleDateTimeParser {
       _resolve_range(start, end, context)
     }
 
+  private def _matched_range_source(
+      pattern: Regex,
+      text: String,
+      context: Context,
+      parts: Regex.Match => Option[(DateParts, DateParts)]
+  ): Option[Regex.Match] =
+    pattern.findFirstMatchIn(text).filter { matched =>
+      parts(matched).flatMap { case (start, end) =>
+        _resolve_range(start, end, context)
+      }.nonEmpty
+    }
+
   private def _matched_datetime(
       pattern: Regex,
       text: String,
@@ -372,6 +448,16 @@ private[scraper] object FlexibleDateTimeParser {
       endmonth <- _month(m.group(5))
       start <- _parts(Some(m.group(3)), startmonth.toString, m.group(1))
       end <- _parts(Option(m.group(6)), endmonth.toString, m.group(4))
+    } yield start -> end
+
+  private def _english_end_year_range_parts(
+      m: Regex.Match
+  ): Option[(DateParts, DateParts)] =
+    for {
+      startmonth <- _month(m.group(1))
+      endmonth <- _month(m.group(3))
+      start <- _parts(None, startmonth.toString, m.group(2))
+      end <- _parts(Some(m.group(5)), endmonth.toString, m.group(4))
     } yield start -> end
 
   private def _japanese_datetime_parts(m: Regex.Match): Option[LocalDateTime] =

@@ -411,6 +411,21 @@ Operations for reusable source scraping.
 | value      | ScrapedFieldValue | ?           |
 | parameters | RuleParameter    | *            |
 
+## LinkedDetailRule
+
+### Attribute
+
+| name                  | type                 | multiplicity |
+|-----------------------+----------------------+--------------|
+| link_field            | ScrapedFieldName     | 1            |
+| record_selectors      | CssSelector          | *            |
+| selector_policy       | RecordSelectorPolicy | 1            |
+| fields                | ExtractionFieldRule  | *            |
+| filters               | RecordFilterRule     | *            |
+| merge_policy          | FieldMergePolicy     | 1            |
+| max_pages             | int                  | ?            |
+| allowed_path_prefixes | ScrapedFieldValue    | *            |
+
 ## ExtractionRule
 
 ### Attribute
@@ -424,6 +439,7 @@ Operations for reusable source scraping.
 | fields             | ExtractionFieldRule  | *            |
 | filters            | RecordFilterRule     | *            |
 | deduplicate_fields | ScrapedFieldName     | *            |
+| linked_detail      | LinkedDetailRule     | ?            |
 
 ## ExtractRecordsRequest
 
@@ -450,6 +466,8 @@ Operations for reusable source scraping.
 | message    | ScrapeErrorMessage | 1            |
 | field_name | ScrapedFieldName   | ?            |
 | selector   | CssSelector        | ?            |
+| source_url | ScrapeUrl          | ?            |
+| record_index | int              | ?            |
 
 ## SourceContextPage
 
@@ -554,6 +572,7 @@ OperationResult
 | name   | type         | multiplicity |
 |--------+--------------+--------------|
 | events | ScrapedEvent | *            |
+| diagnostics | ScrapeDiagnostic | *    |
 
 ## SelectDomElementsResult
 
@@ -634,7 +653,10 @@ package = org.simplemodeling.textus.scraper.value
 | html             | HTML             |
 | attribute        | Attribute        |
 | resolved_url     | Resolved URL     |
+| resolved_urls    | Resolved URLs    |
 | page_title       | Page title       |
+| following_siblings_text | Following siblings text |
+| json_ld_text     | JSON-LD text     |
 | constant_value   | Constant value   |
 | reference_field  | Reference field  |
 
@@ -646,3 +668,12 @@ package = org.simplemodeling.textus.scraper.value
 | ---             | ---             |
 | first_non_empty | First non-empty |
 | union           | Union           |
+
+## FieldMergePolicy
+
+package = org.simplemodeling.textus.scraper.value
+
+| name             | label            |
+| ---              | ---              |
+| detail_overrides | Detail overrides |
+| parent_overrides | Parent overrides |

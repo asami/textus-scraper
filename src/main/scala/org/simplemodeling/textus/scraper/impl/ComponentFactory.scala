@@ -8,11 +8,12 @@ package org.simplemodeling.textus.scraper.impl
 import cats.syntax.all.*
 import org.simplemodeling.textus.scraper.ScraperComponent
 import org.goldenport.Consequence
+import org.goldenport.cncf.action.ActionCallFeaturePart
 import org.goldenport.cncf.component.{Component, ComponentCreate, ComponentId}
 import org.goldenport.cncf.spi.toolchain.runner.ToolchainRunnerSocket
 import org.goldenport.cncf.unitofwork.ExecUowM
 import org.goldenport.protocol.operation.OperationResponse
-import org.simplemodeling.textus.scraper.value.{BrowserIdentityProfile, BrowserWaitMode, ExtractRecordsResult, FetchPageResult, NavigateSiteResult, RenderPageResult, ScrapedLink as ScrapedLinkValue, SelectDomElementsResult, SourceContextPage as SourceContextPageValue, SourceNavigationFailure as SourceNavigationFailureValue}
+import org.simplemodeling.textus.scraper.value.{BrowserIdentityProfile, BrowserWaitMode, ExtractEventsResult, ExtractRecordsResult, FetchPageResult, NavigateSiteResult, RenderPageResult, ScrapedLink as ScrapedLinkValue, SelectDomElementsResult, SourceContextPage as SourceContextPageValue, SourceNavigationFailure as SourceNavigationFailureValue}
 
 final class ComponentFactory extends Component.BundleFactory {
   def primaryFactory: Component.PrimaryComponentFactory =
@@ -61,6 +62,12 @@ object ScraperPrimaryFactory extends ScraperParticipantFactoryBase with Componen
 final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServiceFactory {
   import ScraperComponent.ScrapingService.*
 
+  private val _static_source_loader = StaticSourceLoader.dsl(
+    StaticSourceLoader.Options(
+      fixtureConfigKey = _ => Some("textus.scraper.fetch.fixture-baseurl")
+    )
+  )
+
   override def createFetchPageActionCall(
     core: org.goldenport.cncf.action.ActionCall.Core,
     action: FetchPageRequest
@@ -95,7 +102,7 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
     core: org.goldenport.cncf.action.ActionCall.Core,
     action: ExtractEventsRequest
   ): ExtractEventsActionCall =
-    ExtractEventsActionCall(core, action)
+    ExtractEventsActionCallImpl(core, action)
 
   private final case class FetchPageActionCallImpl(
     core: org.goldenport.cncf.action.ActionCall.Core,
@@ -137,13 +144,21 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
       exec_from(_extract_records(core, action.record)).map(x => OperationResponse(x.toRecord()))
   }
 
+  private final case class ExtractEventsActionCallImpl(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    override val action: ExtractEventsRequest
+  ) extends ExtractEventsActionCall {
+    protected def build_Program: ExecUowM[OperationResponse] =
+      exec_from(_extract_events(core, action.record)).map(x => OperationResponse(x.toRecord()))
+  }
+
   private def _fetch_page(
     core: org.goldenport.cncf.action.ActionCall.Core,
     request: org.goldenport.record.Record
   ): Consequence[FetchPageResult] =
     request.getString("url") match {
       case Some(url) =>
-        StaticSourceLoader.dsl().load(core, url) match {
+        _static_source_loader.load(core, url) match {
           case StaticSourceLoader.Loaded(_, status, body) =>
             HtmlPageExtractor.extract(url, status, body)
               .map { page =>
@@ -175,7 +190,7 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
           maxPages = request.getInt("max_pages").getOrElse(SourceNavigationOptions().maxPages),
           maxTextChars = request.getInt("max_text_chars").getOrElse(SourceNavigationOptions().maxTextChars)
         )
-        val result = StaticSiteNavigator.loadContext(core, Vector(url), StaticSourceLoader.dsl(), options)
+        val result = StaticSiteNavigator.loadContext(core, Vector(url), _static_source_loader, options)
         Consequence.success(NavigateSiteResult(
           pages = result.pages.map(x => SourceContextPageValue(x.url, x.title, x.text)),
           failures = result.failures.map(x => SourceNavigationFailureValue(x.kind.name, x.message))
@@ -196,8 +211,81 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
   ): Consequence[ExtractRecordsResult] = {
     given org.goldenport.cncf.context.ExecutionContext = core.executionContext
     org.simplemodeling.textus.scraper.value.ExtractRecordsRequest.createC(request)
-      .flatMap(DomExtraction.extractRecords)
+      .recoverWith { conclusion =>
+        Consequence.argumentInvalid(
+          s"ExtractRecords request decode failed: ${conclusion.display}"
+        )
+      }
+      .flatMap(
+        DomExtraction.extractRecords(
+          _,
+          Some(url => _static_source_loader.load(core, url)),
+          (name, version) =>
+            NamedExtractionRules.resolve(
+              name,
+              version,
+              ExtractionRuleConfig(core).catalog
+            )
+        )
+      )
   }
+
+  private def _extract_events(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    request: org.goldenport.record.Record
+  ): Consequence[ExtractEventsResult] = {
+    given org.goldenport.cncf.context.ExecutionContext = core.executionContext
+    org.simplemodeling.textus.scraper.value.ExtractEventsRequest.createC(request)
+      .flatMap { eventrequest =>
+        _event_source(core, eventrequest).flatMap { case (body, baseurl) =>
+          val extractionrequest = org.simplemodeling.textus.scraper.value.ExtractRecordsRequest(
+            body = body,
+            base_url = baseurl,
+            inline_rule = Some(EventExtraction.compatibilityRule(eventrequest.selectors)),
+            rule_name = None,
+            rule_version = None,
+            context = None,
+            offset = eventrequest.offset,
+            limit = eventrequest.limit
+          )
+          DomExtraction.extractRecords(
+            extractionrequest,
+            Some(url => _static_source_loader.load(core, url))
+          ).map { extracted =>
+            val events = EventExtraction.events(extracted.records)
+            ExtractEventsResult(events, extracted.diagnostics)
+          }
+        }
+      }
+  }
+
+  private def _event_source(
+    core: org.goldenport.cncf.action.ActionCall.Core,
+    request: org.simplemodeling.textus.scraper.value.ExtractEventsRequest
+  ): Consequence[(String, Option[String])] =
+    request.body match {
+      case Some(body) => Consequence.success(body -> request.url)
+      case None =>
+        request.url match {
+          case Some(url) =>
+            _static_source_loader.load(core, url) match {
+              case StaticSourceLoader.Loaded(_, status, body)
+                  if status >= 200 && status < 300 =>
+                Consequence.success(body -> Some(url))
+              case StaticSourceLoader.Loaded(_, status, _) =>
+                Consequence.serviceUnavailable(
+                  s"ExtractEvents source returned HTTP $status"
+                )
+              case StaticSourceLoader.Failed(_, message) =>
+                Consequence.serviceUnavailable(message)
+            }
+          case None =>
+            Consequence.resourceInvalid(
+              "ExtractEvents requires body or url"
+            )
+        }
+    }
+
 
   private def _render_page(
     core: org.goldenport.cncf.action.ActionCall.Core,
@@ -264,6 +352,14 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
       text.stripPrefix("(value=").stripSuffix(")").trim
     else
       text
+  }
+
+  private final case class ExtractionRuleConfig(
+      core: org.goldenport.cncf.action.ActionCall.Core
+  ) extends org.goldenport.cncf.action.ActionCall.Core.Holder
+      with ActionCallFeaturePart {
+    def catalog: Option[String] =
+      config_string(NamedExtractionRules.configurationKey)
   }
   }
 

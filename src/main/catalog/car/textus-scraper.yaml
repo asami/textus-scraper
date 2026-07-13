@@ -5,6 +5,8 @@ recommended: 0.1.0
 latestStable: 0.1.0
 status: active
 aliases: []
+tags: []
+terms: []
 versions:
   - version: 0.1.0
     channel: stable

@@ -86,9 +86,10 @@ The CML types and executable contract specs for `SelectDomElements` and
 implementation supports inline rules, selector fallback/union, required field
 selection, text/attribute/resolved-URL sources, generic deduplication, the
 documented initial normalization vocabulary, and the documented initial record
-filters. Named rule resolution, the remaining normalization/filter vocabulary,
-linked-detail merge, and complete provenance remain staged implementation work
-and must fail explicitly rather than silently changing the requested rule.
+filters. It also supports bounded same-origin static linked-detail acquisition,
+declared parent/detail field precedence, and partial-failure diagnostics. Named
+rules resolve from component configuration and packaged CAR resources. Further
+normalization and filter vocabulary remains additive work.
 
 ### Record Wire Model
 
@@ -157,6 +158,17 @@ ExtractionRule
   fields: ExtractionFieldRule *
   filters: RecordFilterRule *
   deduplicate_fields: ScrapedFieldName *
+  linked_detail: LinkedDetailRule ?
+
+LinkedDetailRule
+  link_field: ScrapedFieldName
+  record_selectors: CssSelector *
+  selector_policy: RecordSelectorPolicy
+  fields: ExtractionFieldRule *
+  filters: RecordFilterRule *
+  merge_policy: detail_overrides | parent_overrides
+  max_pages: int ?
+  allowed_path_prefixes: ScrapedFieldValue *
 
 ExtractionFieldRule
   name: ScrapedFieldName
@@ -185,6 +197,18 @@ ExtractRecordsResult extends OperationResult
   effective_rule_version: ExtractionRuleVersion ?
 ```
 
+`FieldSourceKind` includes the element-scoped text, own-text, HTML, attribute,
+and resolved-URL sources plus page title, constant, reference-field,
+`following_siblings_text`, and `json_ld_text`. `following_siblings_text` joins
+text after the selected record element and accepts optional `stop_selector`,
+`max_elements`, and `max_chars` parameters. `json_ld_text` reads bounded
+page-global JSON-LD script text and accepts optional `max_elements`,
+`max_chars`, `schema_type`, and `path` parameters; its selector defaults to
+`script[type=application/ld+json]`. Without `path`, the source preserves the
+bounded JSON text for compatibility. With `path`, it parses root objects,
+arrays, and `@graph`, optionally retains only objects whose `@type` matches
+`schema_type`, and projects the dot-separated scalar path as text.
+
 Rule parameters are typed name/value pairs rather than unstructured maps.
 Each sensitive `field_provenance` record describes one field in one returned
 record with this stable baseline shape:
@@ -199,6 +223,8 @@ reference_field: string ?
 raw_value: any
 normalized_value: any ?
 normalizers: string *
+origin: parent | linked_detail
+source_url: string ?
 i18n_profile: string ?
 locale: string ?
 i18n_transforms: string *
@@ -209,16 +235,16 @@ but before CNCF I18N and scraper normalizers. `normalized_value` is the final
 field value placed in the returned record. Provenance is emitted only for
 records surviving required-field rejection, configured filters, deduplication,
 offset, and limit; `record_index` therefore indexes the returned `records`
-vector.
+vector. Linked-detail provenance uses `origin = linked_detail` and identifies
+the fetched detail page with `source_url`.
 
 Each sensitive `rejected_field_provenance` record describes a selected field
 from a record rejected by a required-field rule or configured filter. It uses
 the same field/source/normalization keys as accepted provenance, but replaces
 `record_index` with the zero-based `source_record_index` and adds
 `rejection_kinds: string *`. Deduplication and offset/limit window omission do
-not create rejected provenance. Complete linked-detail merge behavior remains
-staged work. Normalization follows the layered contract defined below; detailed
-field validation belongs to executable contract specs.
+not create rejected provenance. Normalization follows the layered contract
+defined below; detailed field validation belongs to executable contract specs.
 
 The baseline extraction diagnostic kinds are stable machine-facing values:
 
@@ -228,16 +254,28 @@ The baseline extraction diagnostic kinds are stable machine-facing values:
 - `limit_reached`: the result window omitted otherwise available records.
 
 Invalid rules, selectors, and normalizers fail the operation through
-`Consequence` rather than being downgraded to result diagnostics. Extraction
-linked-detail diagnostics remain staged work.
+`Consequence` rather than being downgraded to result diagnostics.
+
+`linked_detail` is an explicit static acquisition step inside `ExtractRecords`.
+It resolves the configured link field against `base_url`, accepts only the same
+HTTP(S) origin and configured raw path prefixes, and loads at most eight unique
+pages. It never escalates to `RenderPage`. Detail selectors, fields,
+normalizers, and filters use the same engine as the parent record.
+`detail_overrides` replaces matching parent fields; `parent_overrides` fills
+only fields absent from the parent. Network, source, empty-detail, and page
+limit failures preserve the parent and emit diagnostics with `source_url` and
+the zero-based parent `record_index`. A linked page may yield multiple accepted
+detail records. In that case `ExtractRecords` emits one merged record per
+detail record, so one annual schedule link can expand into several events.
+Cached linked pages retain the same fan-out behavior for every parent that
+references them.
 
 `NavigateSite` preserves partial source-navigation success. A failed page is
 reported in `failures` as `network_error`, `source_error`, or `parse_error`,
 while successfully loaded context pages remain in `pages`. Failure messages
 may identify the requested URL and bounded transport/status information, but
 must not copy source HTML or response bodies. `FetchPage` and `RenderPage`
-operation-wide failures continue through `Consequence`; linked-detail merge
-diagnostics remain staged work.
+operation-wide failures continue through `Consequence`.
 
 `RenderPage` preserves missing-provider, provider, input-validation, and empty
 rendered-document failures through the generated operation boundary. It does
@@ -365,7 +403,7 @@ with the standard field-scoped diagnostic.
 
 `ExtractRecordsRequest` selects exactly one rule source:
 
-1. `inline_rule`, when component configuration explicitly permits inline rules;
+1. `inline_rule`;
 2. otherwise `rule_name` with optional `rule_version`;
 3. otherwise the request fails with `invalid_rule`.
 
@@ -387,6 +425,15 @@ parameters do not mutate named rules. Runtime context such as locale, timezone,
 and reference date is supplied through `context` and can be referenced
 only by allowlisted rule sources or normalizers.
 
+The component configuration key is `textus.scraper.extraction-rules`. Its
+value is a JSON object with a `rules` array. Every entry is a complete immutable
+`ExtractionRule` plus required `name` and `version` and optional Boolean
+`default`. Duplicate name/version entries and multiple defaults for one name
+are invalid. An exact configured rule wins over a packaged rule. Without an
+explicit request version, the configured default wins, followed by the
+packaged default. The CAR packages `generic-event` version `1` as the initial
+default event rule.
+
 The initial `ExtractRecords.context` contract accepts only `locale`, `timezone`,
 and `reference_date`. `locale` is a BCP 47 language tag and overrides the CNCF
 execution locale for display-safe normalization. `timezone` is an IANA zone id.
@@ -398,7 +445,16 @@ normalizers; accepting them does not by itself infer or rewrite a date field.
 `ExtractEvents` compatibility selectors are translated into a complete inline
 event rule inside Textus Scraper. This compatibility translation is not subject
 to the external inline-rule permission because it is framework-owned, bounded,
-and uses the same `ExtractRecords` engine.
+and uses the same `ExtractRecords` engine. The selectors identify repeated event
+records. The compatibility rule reads a title from common semantic title
+elements, reads one date-range field from `.period`, `.date`, or
+`[data-period]`, normalizes both period boundaries through the flexible date
+parser, and optionally resolves the first link and description. When selectors
+are omitted, the bounded defaults are `article.event`, `article.exhibition`,
+`.event`, and `.exhibition` in first-non-empty order. `body` is parsed directly
+with optional `url` as its base; when `body` is absent, `url` is fetched through
+the CNCF HTTP DSL. `ExtractEventsResult.diagnostics` is the unchanged diagnostic
+vector from `ExtractRecords`.
 
 ## Design Rules
 

@@ -94,7 +94,8 @@ final class DynamicPageRenderingLogicSpec extends AnyWordSpec with Matchers with
           )
         ),
         Vector.empty,
-        Vector.empty
+        Vector.empty,
+        None
       )
 
       When("static extraction and dynamic rendering are requested through the same component")
