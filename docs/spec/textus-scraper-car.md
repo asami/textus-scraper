@@ -239,6 +239,11 @@ must not copy source HTML or response bodies. `FetchPage` and `RenderPage`
 operation-wide failures continue through `Consequence`; linked-detail merge
 diagnostics remain staged work.
 
+`RenderPage` preserves missing-provider, provider, input-validation, and empty
+rendered-document failures through the generated operation boundary. It does
+not convert those operation-wide failures into successful diagnostic records,
+and invalid input is rejected before invoking the browser provider.
+
 ### Layered Normalization
 
 Normalization executes in this order:

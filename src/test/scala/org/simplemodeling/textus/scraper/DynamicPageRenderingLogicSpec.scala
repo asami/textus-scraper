@@ -124,35 +124,59 @@ final class DynamicPageRenderingLogicSpec extends AnyWordSpec with Matchers with
     }
 
     "preserve provider failure and reject invalid text limits" in {
-      Given("one failing browser provider and one request with an invalid text limit")
-      val failedrunner = RecordingToolchainRunner(Consequence.serviceUnavailable("planned browser failure"))
-      val validrequest = impl.DynamicPageRenderRequest("https://museum.example/", None, None, None, None, None, None)
-      val invalidrequest = validrequest.copy(maxTextChars = Some(100001))
-      given ExecutionContext = ExecutionContext.create()
+      Given("a Scraper component with one failing browser provider")
+      val component = _component_under_test()
+      val failedrunner = RecordingToolchainRunner(
+        Consequence.serviceUnavailable("planned browser failure")
+      )
+      component.withToolchainRunner(failedrunner)
+      given ExecutionContext = component.logic.executionContext()
 
-      When("dynamic rendering evaluates both requests")
-      val providerfailure = impl.DynamicPageRenderingLogic.render(failedrunner, validrequest)
-      val validationfailure = impl.DynamicPageRenderingLogic.render(failedrunner, invalidrequest)
+      When("the public RenderPage operation evaluates provider and validation failures")
+      val providerfailure = _execute(
+        component,
+        "RenderPage",
+        Property("url", "https://museum.example/", None)
+      )
+      val validationfailure = _execute(
+        component,
+        "RenderPage",
+        Property("url", "https://museum.example/", None),
+        Property("max_text_chars", "100001", None)
+      )
 
-      Then("both failures remain structured and invalid input is rejected before a second provider call")
+      Then("both failures remain structured across the generated operation boundary")
       providerfailure shouldBe a[Consequence.Failure[_]]
-      providerfailure.asInstanceOf[Consequence.Failure[_]].conclusion.display should include("planned browser failure")
+      val providerconclusion =
+        providerfailure.asInstanceOf[Consequence.Failure[_]].conclusion
+      providerconclusion.status.webCode.code shouldBe 503
+      providerconclusion.display should include("planned browser failure")
       validationfailure shouldBe a[Consequence.Failure[_]]
+      validationfailure
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display shouldBe "maxTextChars must be between 1 and 100000"
       failedrunner.callCount shouldBe 1
     }
 
     "reject a rendered document without visible content" in {
-      Given("a browser provider returning an empty rendered body")
+      Given("a Scraper component with a browser provider returning an empty rendered body")
+      val component = _component_under_test()
       val emptyresponse = _rendered_response().copy(html = "<html><body><script>window.app = true</script></body></html>")
       val runner = RecordingToolchainRunner(Consequence.success(emptyresponse))
-      val request = impl.DynamicPageRenderRequest("https://museum.example/", None, None, None, None, None, None)
-      given ExecutionContext = ExecutionContext.create()
+      component.withToolchainRunner(runner)
+      given ExecutionContext = component.logic.executionContext()
 
-      When("the rendered document is normalized")
-      val result = impl.DynamicPageRenderingLogic.render(runner, request)
+      When("RenderPage normalizes the rendered document through the public operation")
+      val result = _execute(
+        component,
+        "RenderPage",
+        Property("url", "https://museum.example/", None)
+      )
 
-      Then("the empty dynamic page is rejected as invalid source content")
+      Then("the empty dynamic page remains a structured invalid-source failure")
       result shouldBe a[Consequence.Failure[_]]
+      runner.callCount shouldBe 1
     }
   }
 
