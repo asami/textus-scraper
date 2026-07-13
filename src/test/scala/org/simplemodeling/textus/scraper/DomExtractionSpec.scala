@@ -481,6 +481,17 @@ final class DomExtractionSpec
           )
         )
       )
+      val invalidpathrule = _title_rule(
+        Vector.empty,
+        Vector(
+          RecordFilterRule(
+            "include_url_path_prefix",
+            Some("source_url"),
+            Some("https://museum.example/exhibitions"),
+            Vector.empty
+          )
+        )
+      )
       val malformedrequest = ExtractRecordsRequest(
         "<article><p>title is absent</p></article>",
         None,
@@ -500,6 +511,9 @@ final class DomExtractionSpec
       val unknownresult = DomExtraction.extractRecords(unknownrequest)
       val invalidhostresult = DomExtraction.extractRecords(
         malformedrequest.copy(inline_rule = Some(invalidhostrule))
+      )
+      val invalidpathresult = DomExtraction.extractRecords(
+        malformedrequest.copy(inline_rule = Some(invalidpathrule))
       )
 
       Then("all filter definitions fail independently of source data")
@@ -523,6 +537,11 @@ final class DomExtractionSpec
         .asInstanceOf[Consequence.Failure[_]]
         .conclusion
         .display should include("requires a DNS host")
+      invalidpathresult shouldBe a[Consequence.Failure[_]]
+      invalidpathresult
+        .asInstanceOf[Consequence.Failure[_]]
+        .conclusion
+        .display should include("requires a raw path prefix")
     }
 
     "exclude records by a literal normalized field prefix" in {
@@ -704,6 +723,42 @@ final class DomExtractionSpec
       excluded.map(_.message) should contain("Record rejected by exclude_url_host filter")
       subdomainresult.map(_.message) should contain("Record rejected by include_url_host filter")
       idnresult shouldBe None
+    }
+
+    "filter URL fields by one literal raw path prefix" in {
+      Given("include and exclude rules for an exhibition path")
+      val includefilter = RecordFilterRule(
+        "include_url_path_prefix",
+        Some("source_url"),
+        Some("/exhibitions/"),
+        Vector.empty
+      )
+      val excludefilter = includefilter.copy(kind = "exclude_url_path_prefix")
+      val matching = Record.data(
+        "source_url" -> Vector(
+          "https://outside.example/news/notice",
+          "https://museum.example/exhibitions/light?from=top"
+        )
+      )
+      val nonmatching = Record.data(
+        "source_url" -> "https://museum.example/events/light"
+      )
+
+      When("the URL filters compare only raw URI paths")
+      val included = _success(DomExtraction.filterRejection(matching, includefilter))
+      val excluded = _success(DomExtraction.filterRejection(matching, excludefilter))
+      val nonmatchingresult = _success(
+        DomExtraction.filterRejection(nonmatching, includefilter)
+      )
+
+      Then("query and host do not affect literal path-prefix matching")
+      included shouldBe None
+      excluded.map(_.message) should contain(
+        "Record rejected by exclude_url_path_prefix filter"
+      )
+      nonmatchingresult.map(_.message) should contain(
+        "Record rejected by include_url_path_prefix filter"
+      )
     }
 
     "reject ambiguous rule sources before parsing HTML" in {

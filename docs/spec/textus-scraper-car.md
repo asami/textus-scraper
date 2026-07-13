@@ -250,6 +250,13 @@ fields. Exclusion rejects when any URL field has the configured host. URL path,
 multiple-host composition, regex, length, and date-range filters remain later
 vocabulary.
 
+`include_url_path_prefix` and `exclude_url_path_prefix` compare an absolute URL
+field's raw path with one literal prefix. The rule value must start with `/` and
+must not contain a scheme, authority, query, or fragment. Host and query values
+do not participate in the comparison. Percent-encoding equivalence,
+path-segment boundaries, multiple-prefix composition, regex, length, and
+date-range filters remain later vocabulary.
+
 ### Rule Resolution and Precedence
 
 `ExtractRecordsRequest` selects exactly one rule source:

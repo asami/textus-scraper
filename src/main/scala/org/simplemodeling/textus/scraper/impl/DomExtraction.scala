@@ -216,9 +216,20 @@ private[scraper] object DomExtraction {
               s"$kind requires non-empty field_name and value"
             )
         }
+      case kind @ ("include_url_path_prefix" | "exclude_url_path_prefix")
+          if filter.parameters.isEmpty =>
+        (_filter_field_name(filter), filter.value) match {
+          case (Some(_), Some(_)) =>
+            _canonical_filter_path_prefix(filter).map(_ => ())
+          case _ =>
+            Consequence.resourceInvalid(
+              s"$kind requires non-empty field_name and value"
+            )
+        }
       case kind @ (
             "exclude_exact" | "exclude_prefix" | "include_prefix" |
-            "include_url_host" | "exclude_url_host"
+            "include_url_host" | "exclude_url_host" |
+            "include_url_path_prefix" | "exclude_url_path_prefix"
           ) =>
         Consequence.resourceInvalid(
           s"$kind accepts no parameters"
@@ -618,6 +629,23 @@ private[scraper] object DomExtraction {
             )
           }
         }
+      case kind @ ("include_url_path_prefix" | "exclude_url_path_prefix") =>
+        val fieldname = _filter_field_name(filter).get
+        val actual = _filter_values(record, fieldname).flatMap(_url_raw_path)
+        _canonical_filter_path_prefix(filter).map { expected =>
+          val matched = actual.exists(_.startsWith(expected))
+          val rejected =
+            if (kind == "include_url_path_prefix") !matched
+            else matched
+          Option.when(rejected) {
+            ScrapeDiagnostic(
+              "rejected",
+              s"Record rejected by $kind filter",
+              Some(fieldname),
+              None
+            )
+          }
+        }
       case other =>
         Consequence.resourceInvalid(s"Unsupported record filter kind: $other")
     }
@@ -652,6 +680,33 @@ private[scraper] object DomExtraction {
         )
     }
 
+  private def _canonical_filter_path_prefix(
+      filter: RecordFilterRule
+  ): Consequence[String] = {
+    val candidate = filter.value.get.trim
+    try {
+      val uri = URI.create(candidate)
+      if (
+        candidate.startsWith("/") &&
+        Option(uri.getScheme).isEmpty &&
+        Option(uri.getRawAuthority).isEmpty &&
+        Option(uri.getRawQuery).isEmpty &&
+        Option(uri.getRawFragment).isEmpty &&
+        Option(uri.getRawPath).contains(candidate)
+      )
+        Consequence.success(candidate)
+      else
+        Consequence.resourceInvalid(
+          s"${_filter_kind(filter)} requires a raw path prefix without scheme, authority, query, or fragment"
+        )
+    } catch {
+      case _: IllegalArgumentException =>
+        Consequence.resourceInvalid(
+          s"${_filter_kind(filter)} requires a valid raw path prefix"
+        )
+    }
+  }
+
   private def _url_host(value: String): Option[String] =
     try {
       val uri = URI.create(value)
@@ -660,6 +715,16 @@ private[scraper] object DomExtraction {
         .flatMap(_canonical_host)
     }
     catch { case _: IllegalArgumentException => None }
+
+  private def _url_raw_path(value: String): Option[String] =
+    try {
+      val uri = URI.create(value)
+      Option.when(uri.isAbsolute && Option(uri.getRawAuthority).nonEmpty)(
+        uri.getRawPath
+      ).flatMap(Option(_))
+    } catch {
+      case _: IllegalArgumentException => None
+    }
 
   private def _authority_dns_host(authority: String): Option[String] = {
     val hostport = authority.substring(authority.lastIndexOf('@') + 1)

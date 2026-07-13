@@ -60,9 +60,10 @@ parameters. The `exclude_exact` and `exclude_prefix` record filters reject a
 normalized exact field value or literal prefix. `include_prefix` retains only
 records whose field starts with its normalized literal prefix. All rejected
 records retain a diagnostic. `include_url_host` and `exclude_url_host` compare
-resolved URLs with one exact canonical DNS host. Named rules, other
-normalizers, other filters, and linked-detail merge are not yet available and
-fail explicitly.
+resolved URLs with one exact canonical DNS host. `include_url_path_prefix` and
+`exclude_url_path_prefix` compare the raw path with one literal prefix. Named
+rules, other normalizers, other filters, and linked-detail merge are not yet
+available and fail explicitly.
 
 ### ExtractEvents
 
