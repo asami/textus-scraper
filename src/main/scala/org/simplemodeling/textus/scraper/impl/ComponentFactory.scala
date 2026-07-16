@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 10, 2026
- * @version Jul. 13, 2026
+ * @version Jul. 17, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper.impl
@@ -13,6 +13,7 @@ import org.goldenport.cncf.component.{Component, ComponentCreate, ComponentId}
 import org.goldenport.cncf.spi.toolchain.runner.ToolchainRunnerSocket
 import org.goldenport.cncf.unitofwork.ExecUowM
 import org.goldenport.protocol.operation.OperationResponse
+import org.simplemodeling.textus.scraper.datatype.*
 import org.simplemodeling.textus.scraper.value.{BrowserIdentityProfile, BrowserWaitMode, ExtractEventsResult, ExtractRecordsResult, FetchPageResult, NavigateSiteResult, RenderPageResult, ScrapedLink as ScrapedLinkValue, SelectDomElementsResult, SourceContextPage as SourceContextPageValue, SourceNavigationFailure as SourceNavigationFailureValue}
 
 final class ComponentFactory extends Component.BundleFactory {
@@ -163,12 +164,16 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
             HtmlPageExtractor.extract(url, status, body)
               .map { page =>
                 FetchPageResult(
-                  url = Some(page.url),
+                  url = Some(ScrapeUrl(page.url)),
                   status = Some(page.status),
-                  title = page.title,
-                  text = Some(page.text),
-                  body = Some(page.body),
-                  links = page.links.map(x => ScrapedLinkValue(x.url, x.label, x.score))
+                  title = page.title.map(ScrapedTitle.apply),
+                  text = Some(ScrapedText(page.text)),
+                  body = Some(ScrapedHtml(page.body)),
+                  links = page.links.map(x => ScrapedLinkValue(
+                    ScrapeUrl(x.url),
+                    x.label.map(ScrapedText.apply),
+                    x.score
+                  ))
                 )
               }
               .map(Consequence.success)
@@ -192,8 +197,15 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
         )
         val result = StaticSiteNavigator.loadContext(core, Vector(url), _static_source_loader, options)
         Consequence.success(NavigateSiteResult(
-          pages = result.pages.map(x => SourceContextPageValue(x.url, x.title, x.text)),
-          failures = result.failures.map(x => SourceNavigationFailureValue(x.kind.name, x.message))
+          pages = result.pages.map(x => SourceContextPageValue(
+            ScrapeUrl(x.url),
+            x.title.map(ScrapedTitle.apply),
+            ScrapedText(x.text)
+          )),
+          failures = result.failures.map(x => SourceNavigationFailureValue(
+            ScrapeErrorKind(x.kind.name),
+            ScrapeErrorMessage(x.message)
+          ))
         ))
       case None =>
         Consequence.resourceInvalid("NavigateSiteRequest.url is required")
@@ -239,9 +251,9 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
       .flatMap { eventrequest =>
         _event_source(core, eventrequest).flatMap { case (body, baseurl) =>
           val extractionrequest = org.simplemodeling.textus.scraper.value.ExtractRecordsRequest(
-            body = body,
-            base_url = baseurl,
-            inline_rule = Some(EventExtraction.compatibilityRule(eventrequest.selectors)),
+            body = ScrapedHtml(body),
+            base_url = baseurl.map(ScrapeUrl.apply),
+            inline_rule = Some(EventExtraction.compatibilityRule(eventrequest.selectors.map(_.value))),
             rule_name = None,
             rule_version = None,
             context = None,
@@ -264,14 +276,14 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
     request: org.simplemodeling.textus.scraper.value.ExtractEventsRequest
   ): Consequence[(String, Option[String])] =
     request.body match {
-      case Some(body) => Consequence.success(body -> request.url)
+      case Some(body) => Consequence.success(body.value -> request.url.map(_.value))
       case None =>
         request.url match {
           case Some(url) =>
-            _static_source_loader.load(core, url) match {
+            _static_source_loader.load(core, url.value) match {
               case StaticSourceLoader.Loaded(_, status, body)
                   if status >= 200 && status < 300 =>
-                Consequence.success(body -> Some(url))
+                Consequence.success(body -> Some(url.value))
               case StaticSourceLoader.Loaded(_, status, _) =>
                 Consequence.serviceUnavailable(
                   s"ExtractEvents source returned HTTP $status"
@@ -311,16 +323,20 @@ final class DefaultScrapingServiceFactory extends ScraperComponent.ScrapingServi
               )
             ).map { rendered =>
               RenderPageResult(
-                url = Some(rendered.requestedUrl),
-                final_url = Some(rendered.page.url),
+                url = Some(ScrapeUrl(rendered.requestedUrl)),
+                final_url = Some(ScrapeUrl(rendered.page.url)),
                 status = Some(rendered.page.status),
-                title = rendered.page.title,
-                text = Some(rendered.page.text),
-                body = Some(rendered.page.body),
-                links = rendered.page.links.map(x => ScrapedLinkValue(x.url, x.label, x.score)),
-                engine = Some(rendered.engine),
-                browser = Some(rendered.browser),
-                rendered_at = Some(rendered.renderedAt)
+                title = rendered.page.title.map(ScrapedTitle.apply),
+                text = Some(ScrapedText(rendered.page.text)),
+                body = Some(ScrapedHtml(rendered.page.body)),
+                links = rendered.page.links.map(x => ScrapedLinkValue(
+                  ScrapeUrl(x.url),
+                  x.label.map(ScrapedText.apply),
+                  x.score
+                )),
+                engine = Some(BrowserEngine(rendered.engine)),
+                browser = Some(BrowserName(rendered.browser)),
+                rendered_at = Some(ScrapedTimestamp(rendered.renderedAt))
               )
             }
           case None => Consequence.resourceInvalid("RenderPageRequest.url is required")

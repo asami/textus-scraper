@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 13, 2026
+ * @version Jul. 17, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper
@@ -157,11 +157,11 @@ final class DomExtractionOperationSpec
       Then("the facade returns the same accepted event values and diagnostics")
       val expected = impl.EventExtraction.events(extracted.records).map { event =>
         (
-          event.title,
-          event.period_start,
-          event.period_end,
-          event.source_url,
-          event.description
+          event.title.value,
+          event.period_start.value,
+          event.period_end.value,
+          event.source_url.map(_.value),
+          event.description.map(_.value)
         )
       }
       val response = _response_record(operationresult)
@@ -176,7 +176,7 @@ final class DomExtractionOperationSpec
       }
       actual shouldBe expected
       _record_vector(response, "diagnostics").map(_.getString("kind")) shouldBe
-        extracted.diagnostics.map(x => Some(x.kind))
+        extracted.diagnostics.map(x => Some(x.kind.value))
     }
 
     "resolve named extraction rules from component configuration" in {

@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 14, 2026
+ * @version Jul. 17, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper
@@ -217,8 +217,8 @@ final class DomExtractionSpec
       Then("the empty result carries the stable no_match diagnostic kind")
       result.elements shouldBe empty
       result.diagnostics should have size 1
-      result.diagnostics.head.kind shouldBe "no_match"
-      result.diagnostics.head.selector shouldBe Some("article.notice")
+      result.diagnostics.head.kind.value shouldBe "no_match"
+      result.diagnostics.head.selector.map(_.value) shouldBe Some("article.notice")
     }
 
     "report when a low-level result window omits matched elements" in {
@@ -237,8 +237,8 @@ final class DomExtractionSpec
 
       Then("the partial result carries a limit_reached diagnostic")
       result.elements should have size 1
-      result.diagnostics.map(_.kind) shouldBe Vector("limit_reached")
-      result.diagnostics.head.selector shouldBe Some("article.exhibition")
+      result.diagnostics.map(_.kind.value) shouldBe Vector("limit_reached")
+      result.diagnostics.head.selector.map(_.value) shouldBe Some("article.exhibition")
     }
 
     "support the bounded projection vocabulary without leaking DOM types" in {
@@ -419,8 +419,8 @@ final class DomExtractionSpec
       result.records.head.getString("source_url") shouldBe Some(
         "https://museum.example/exhibitions/light-and-color"
       )
-      result.effective_rule_name shouldBe Some("artscene-basic-exhibition")
-      result.effective_rule_version shouldBe Some("1")
+      result.effective_rule_name.map(_.value) shouldBe Some("artscene-basic-exhibition")
+      result.effective_rule_version.map(_.value) shouldBe Some("1")
       result.diagnostics shouldBe empty
     }
 
@@ -663,7 +663,7 @@ final class DomExtractionSpec
 
       Then("the partial records carry a limit_reached diagnostic")
       result.records.flatMap(_.getString("title")) shouldBe Vector("First")
-      result.diagnostics.map(_.kind) shouldBe Vector("limit_reached")
+      result.diagnostics.map(_.kind.value) shouldBe Vector("limit_reached")
       result.rejected_field_provenance shouldBe empty
     }
 
@@ -696,8 +696,8 @@ final class DomExtractionSpec
       Then("the useful title remains and the empty required record is rejected")
       result.records.flatMap(_.getString("title")) shouldBe Vector("光と色")
       result.diagnostics should have size 1
-      result.diagnostics.head.kind shouldBe "field_missing"
-      result.diagnostics.head.message should include("Required field")
+      result.diagnostics.head.kind.value shouldBe "field_missing"
+      result.diagnostics.head.message.value should include("Required field")
       result.rejected_field_provenance should have size 1
       val rejectedprovenance = result.rejected_field_provenance.head
       rejectedprovenance.getAny("source_record_index") shouldBe Some(1)
@@ -750,7 +750,7 @@ final class DomExtractionSpec
         "Current exhibition"
       )
       optionalresult.records.head.getAny("period_start") shouldBe None
-      optionalresult.diagnostics.map(_.kind) should contain(
+      optionalresult.diagnostics.map(_.kind.value) should contain(
         "normalization_error"
       )
 
@@ -765,7 +765,7 @@ final class DomExtractionSpec
 
       Then("only that record is rejected and the normalization failure remains visible")
       requiredresult.records shouldBe empty
-      requiredresult.diagnostics.map(_.kind) should contain(
+      requiredresult.diagnostics.map(_.kind.value) should contain(
         "normalization_error"
       )
     }
@@ -1141,11 +1141,11 @@ final class DomExtractionSpec
       Then("data errors stay record-local while invalid rule definitions fail")
       val parsedvalueresult = _success(valueresult)
       parsedvalueresult.records shouldBe empty
-      parsedvalueresult.diagnostics.map(_.kind) should contain("normalization_error")
-      parsedvalueresult.diagnostics.map(_.message).mkString(" ") should include(
+      parsedvalueresult.diagnostics.map(_.kind.value) should contain("normalization_error")
+      parsedvalueresult.diagnostics.map(_.message.value).mkString(" ") should include(
         "parse_iso_date requires an ISO date or date-time"
       )
-      parsedvalueresult.diagnostics.map(_.message).mkString(" ") should not include "2026-07-13garbage"
+      parsedvalueresult.diagnostics.map(_.message.value).mkString(" ") should not include "2026-07-13garbage"
       parameterresult shouldBe a[Consequence.Failure[_]]
       flexibleparameterresult shouldBe a[Consequence.Failure[_]]
       parameterresult
@@ -1386,8 +1386,8 @@ final class DomExtractionSpec
       Then("the canonical match is excluded and a field diagnostic remains")
       result.records.flatMap(_.getString("title")) shouldBe Vector("光と色")
       result.diagnostics should have size 1
-      result.diagnostics.head.kind shouldBe "record_rejected"
-      result.diagnostics.head.field_name shouldBe Some("title")
+      result.diagnostics.head.kind.value shouldBe "record_rejected"
+      result.diagnostics.head.field_name.map(_.value) shouldBe Some("title")
       result.rejected_field_provenance should have size 1
       val rejectedprovenance = result.rejected_field_provenance.head
       rejectedprovenance.getAny("source_record_index") shouldBe Some(0)
@@ -1438,9 +1438,9 @@ final class DomExtractionSpec
       Then("matching scalar and collection records are rejected without exposing values")
       result.records.flatMap(_.getString("title")) shouldBe Vector("光と色の展覧会")
       result.diagnostics should have size 2
-      all(result.diagnostics.map(_.message)) shouldBe
+      all(result.diagnostics.map(_.message.value)) shouldBe
         "Record rejected by exclude_contains filter"
-      collectionresult.map(_.field_name) shouldBe Some(Some("title"))
+      collectionresult.map(_.field_name.map(_.value)) shouldBe Some(Some("title"))
       missingresult shouldBe None
     }
 
@@ -1490,12 +1490,12 @@ final class DomExtractionSpec
         "🌟光",
         "光と色"
       )
-      result.diagnostics.map(_.kind) shouldBe Vector(
+      result.diagnostics.map(_.kind.value) shouldBe Vector(
         "record_rejected",
         "record_rejected"
       )
       collectionresult shouldBe None
-      missingresult.map(_.field_name) shouldBe Some(Some("title"))
+      missingresult.map(_.field_name.map(_.value)) shouldBe Some(Some("title"))
     }
 
     "reject malformed text length filters before extracting records" in {
@@ -1766,7 +1766,7 @@ final class DomExtractionSpec
         "https://museum.example/exhibitions/light"
       )
       result.diagnostics should have size 1
-      result.diagnostics.head.message should include("exclude_prefix")
+      result.diagnostics.head.message.value should include("exclude_prefix")
     }
 
     "include only records matching a literal normalized field prefix" in {
@@ -1825,7 +1825,7 @@ final class DomExtractionSpec
         "https://museum.example/exhibitions/light"
       )
       result.diagnostics should have size 2
-      all(result.diagnostics.map(_.message)) should include("include_prefix")
+      all(result.diagnostics.map(_.message.value)) should include("include_prefix")
     }
 
     "evaluate collection-valued filter fields element by element" in {
@@ -1851,7 +1851,7 @@ final class DomExtractionSpec
 
       Then("any matching element retains the record without stringifying the collection")
       matchingresult shouldBe None
-      nonmatchingresult.map(_.message) should contain("Record rejected by include_prefix filter")
+      nonmatchingresult.map(_.message.value) should contain("Record rejected by include_prefix filter")
     }
 
     "filter URL fields by one exact canonical host" in {
@@ -1889,8 +1889,8 @@ final class DomExtractionSpec
 
       Then("exact and IDN matches work without treating subdomains as exact")
       included shouldBe None
-      excluded.map(_.message) should contain("Record rejected by exclude_url_host filter")
-      subdomainresult.map(_.message) should contain("Record rejected by include_url_host filter")
+      excluded.map(_.message.value) should contain("Record rejected by exclude_url_host filter")
+      subdomainresult.map(_.message.value) should contain("Record rejected by include_url_host filter")
       idnresult shouldBe None
     }
 
@@ -1922,10 +1922,10 @@ final class DomExtractionSpec
 
       Then("query and host do not affect literal path-prefix matching")
       included shouldBe None
-      excluded.map(_.message) should contain(
+      excluded.map(_.message.value) should contain(
         "Record rejected by exclude_url_path_prefix filter"
       )
-      nonmatchingresult.map(_.message) should contain(
+      nonmatchingresult.map(_.message.value) should contain(
         "Record rejected by include_url_path_prefix filter"
       )
     }
@@ -1962,7 +1962,7 @@ final class DomExtractionSpec
 
       Then("each family applies OR semantics in declaration order")
       textresult shouldBe None
-      hostresult.map(_.message) should contain(
+      hostresult.map(_.message.value) should contain(
         "Record rejected by exclude_url_host filter"
       )
       pathresult shouldBe None

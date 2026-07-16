@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 13, 2026
+ * @version Jul. 17, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper
@@ -132,10 +132,10 @@ final class LinkedDetailExtractionSpec
       And("the failed page is reported with stable source and parent identity")
       result.diagnostics should have size 1
       val diagnostic = result.diagnostics.head
-      diagnostic.kind shouldBe "network_error"
-      diagnostic.source_url shouldBe Some(secondurl)
+      diagnostic.kind.value shouldBe "network_error"
+      diagnostic.source_url.map(_.value) shouldBe Some(secondurl)
       diagnostic.record_index shouldBe Some(1)
-      diagnostic.message should include("planned detail timeout")
+      diagnostic.message.value should include("planned detail timeout")
     }
 
     "reject cross-origin detail links before invoking the source loader" in {
@@ -161,7 +161,7 @@ final class LinkedDetailExtractionSpec
       Then("the parent remains and the external page is not loaded")
       result.records.flatMap(_.getString("title")) shouldBe Vector("List title")
       loadercalled shouldBe false
-      result.diagnostics.map(_.kind) shouldBe Vector("source_error")
+      result.diagnostics.map(_.kind.value) shouldBe Vector("source_error")
       result.diagnostics.head.record_index shouldBe Some(0)
     }
 
@@ -193,7 +193,7 @@ final class LinkedDetailExtractionSpec
         "First list title",
         "Second list title"
       )
-      result.diagnostics.map(_.kind) shouldBe Vector("limit_reached")
+      result.diagnostics.map(_.kind.value) shouldBe Vector("limit_reached")
       result.diagnostics.head.record_index shouldBe Some(1)
     }
   }

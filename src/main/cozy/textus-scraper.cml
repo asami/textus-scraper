@@ -113,17 +113,17 @@ Operations for reusable source scraping.
 
 ### Attribute
 
-| name  | type   | multiplicity |
-|-------+--------+--------------|
-| value | string | 1            |
+| name  | type   | multiplicity | max-length |
+|-------+--------+--------------+------------|
+| value | string | 1            | 4096       |
 
 ## ScrapedTitle
 
 ### Attribute
 
-| name  | type   | multiplicity |
-|-------+--------+--------------|
-| value | string | 1            |
+| name  | type   | multiplicity | max-length |
+|-------+--------+--------------+------------|
+| value | string | 1            | 512        |
 
 ## ScrapedText
 
@@ -193,9 +193,9 @@ Operations for reusable source scraping.
 
 ### Attribute
 
-| name  | type   | multiplicity |
-|-------+--------+--------------|
-| value | string | 1            |
+| name  | type   | multiplicity | max-length |
+|-------+--------+--------------+------------|
+| value | string | 1            | 512        |
 
 ## ScrapedEventDate
 
@@ -209,9 +209,9 @@ Operations for reusable source scraping.
 
 ### Attribute
 
-| name  | type   | multiplicity |
-|-------+--------+--------------|
-| value | string | 1            |
+| name  | type   | multiplicity | max-length |
+|-------+--------+--------------+------------|
+| value | string | 1            | 8192       |
 
 ## ScrapeErrorKind
 
@@ -289,6 +289,8 @@ Operations for reusable source scraping.
 
 ## FetchPageRequest
 
+- input-kind :: COMMAND
+
 ### Attribute
 
 | name | type      | multiplicity |
@@ -296,6 +298,8 @@ Operations for reusable source scraping.
 | url  | ScrapeUrl | 1            |
 
 ## RenderPageRequest
+
+- input-kind :: COMMAND
 
 ### Attribute
 
@@ -311,6 +315,8 @@ Operations for reusable source scraping.
 
 ## NavigateSiteRequest
 
+- input-kind :: QUERY
+
 ### Attribute
 
 | name           | type      | multiplicity |
@@ -320,6 +326,8 @@ Operations for reusable source scraping.
 | max_text_chars | int       | ?            |
 
 ## ExtractEventsRequest
+
+- input-kind :: QUERY
 
 ### Attribute
 
@@ -346,6 +354,8 @@ Operations for reusable source scraping.
 | max_chars      | int                 | ?            |
 
 ## SelectDomElementsRequest
+
+- input-kind :: QUERY
 
 ### Attribute
 
@@ -442,6 +452,8 @@ Operations for reusable source scraping.
 | linked_detail      | LinkedDetailRule     | ?            |
 
 ## ExtractRecordsRequest
+
+- input-kind :: QUERY
 
 ### Attribute
 

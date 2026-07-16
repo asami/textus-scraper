@@ -1,21 +1,22 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 13, 2026
+ * @version Jul. 17, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper.impl
 
 import org.goldenport.record.Record
+import org.simplemodeling.textus.scraper.datatype.*
 import org.simplemodeling.textus.scraper.value.{ExtractionFieldRule, ExtractionRule, FieldSourceKind, FieldSourceRule, NormalizationRule, RecordSelectorPolicy, ScrapedEvent}
 
 private[scraper] object EventExtraction {
   def compatibilityRule(selectors: Vector[String]): ExtractionRule =
     ExtractionRule(
-      name = Some("extract-events-compatibility"),
-      version = Some("1"),
+      name = Some(ExtractionRuleName("extract-events-compatibility")),
+      version = Some(ExtractionRuleVersion("1")),
       record_selectors =
-        if (selectors.nonEmpty) selectors
-        else Vector("article.event", "article.exhibition", ".event", ".exhibition"),
+        (if (selectors.nonEmpty) selectors
+         else Vector("article.event", "article.exhibition", ".event", ".exhibition")).map(CssSelector.apply),
       selector_policy = RecordSelectorPolicy.first_non_empty,
       fields = Vector(
         _text_field(
@@ -26,21 +27,21 @@ private[scraper] object EventExtraction {
         _text_field(
           "period_start",
           ".period, .date, [data-period]",
-          Vector(NormalizationRule("parse_date_range_start", Vector.empty))
+          Vector(NormalizationRule(NormalizationKind("parse_date_range_start"), Vector.empty))
         ),
         _text_field(
           "period_end",
           ".period, .date, [data-period]",
-          Vector(NormalizationRule("parse_date_range_end", Vector.empty))
+          Vector(NormalizationRule(NormalizationKind("parse_date_range_end"), Vector.empty))
         ),
         ExtractionFieldRule(
-          "source_url",
+          ScrapedFieldName("source_url"),
           Some(false),
           Vector(
             FieldSourceRule(
               FieldSourceKind.resolved_url,
-              Some("a[href]"),
-              Some("href"),
+              Some(CssSelector("a[href]")),
+              Some(HtmlAttributeName("href")),
               None,
               None,
               Vector.empty
@@ -56,7 +57,7 @@ private[scraper] object EventExtraction {
         )
       ),
       filters = Vector.empty,
-      deduplicate_fields = Vector("source_url", "title", "period_start", "period_end"),
+      deduplicate_fields = Vector("source_url", "title", "period_start", "period_end").map(ScrapedFieldName.apply),
       linked_detail = None
     )
 
@@ -67,11 +68,11 @@ private[scraper] object EventExtraction {
         periodstart <- record.getString("period_start").filter(_.nonEmpty)
         periodend <- record.getString("period_end").filter(_.nonEmpty)
       } yield ScrapedEvent(
-        title,
-        periodstart,
-        periodend,
-        record.getString("source_url").filter(_.nonEmpty),
-        record.getString("description").filter(_.nonEmpty)
+        ScrapedEventTitle(title),
+        ScrapedEventDate(periodstart),
+        ScrapedEventDate(periodend),
+        record.getString("source_url").filter(_.nonEmpty).map(ScrapeUrl.apply),
+        record.getString("description").filter(_.nonEmpty).map(ScrapedEventDescription.apply)
       )
     }
 
@@ -82,12 +83,12 @@ private[scraper] object EventExtraction {
       required: Boolean = true
   ): ExtractionFieldRule =
     ExtractionFieldRule(
-      name,
+      ScrapedFieldName(name),
       Some(required),
       Vector(
         FieldSourceRule(
           FieldSourceKind.text,
-          Some(selector),
+          Some(CssSelector(selector)),
           None,
           None,
           None,

@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 13, 2026
+ * @version Jul. 17, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper
@@ -50,8 +50,8 @@ final class NamedExtractionRulesSpec
       )
 
       Then("the default version and normalized event fields are returned")
-      result.effective_rule_name shouldBe Some("generic-event")
-      result.effective_rule_version shouldBe Some("1")
+      result.effective_rule_name.map(_.value) shouldBe Some("generic-event")
+      result.effective_rule_version.map(_.value) shouldBe Some("1")
       result.records should have size 1
       result.records.head.getString("title") shouldBe Some("Summer exhibition")
       result.records.head.getString("period_start") shouldBe Some("2026-07-01")
@@ -91,8 +91,8 @@ final class NamedExtractionRulesSpec
       )
 
       Then("the configured component-instance rule wins")
-      rule.record_selectors shouldBe Vector("section.configured")
-      rule.fields.head.candidates.head.selector shouldBe Some("h4")
+      rule.record_selectors.map(_.value) shouldBe Vector("section.configured")
+      rule.fields.head.candidates.head.selector.map(_.value) shouldBe Some("h4")
     }
 
     "reject malformed, ambiguous, and unknown catalogs structurally" in {

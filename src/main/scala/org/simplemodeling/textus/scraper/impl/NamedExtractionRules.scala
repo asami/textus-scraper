@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 13, 2026
+ * @version Jul. 17, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper.impl
@@ -12,6 +12,7 @@ import io.circe.Json
 import io.circe.parser.parse
 import org.goldenport.Consequence
 import org.goldenport.record.Record
+import org.simplemodeling.textus.scraper.datatype.{ExtractionRuleName, ExtractionRuleVersion}
 import org.simplemodeling.textus.scraper.value.ExtractionRule
 
 private[scraper] object NamedExtractionRules {
@@ -162,7 +163,10 @@ private[scraper] object NamedExtractionRules {
           name,
           version,
           isdefault,
-          rule.copy(name = Some(name), version = Some(version))
+          rule.copy(
+            name = Some(ExtractionRuleName(name)),
+            version = Some(ExtractionRuleVersion(version))
+          )
         )
     }
 
