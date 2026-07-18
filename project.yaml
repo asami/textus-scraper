@@ -9,6 +9,17 @@ project:
     className: "Scraper"
     displayName: "Textus Scraper"
     version: "0.1.1-SNAPSHOT"
+    config:
+      textus.server.default-port: "18011"
+
+build:
+  scalaVersion: "3.3.8"
+  dependencies:
+    compile:
+      - "org.goldenport::goldenport-cncf:0.5.1-SNAPSHOT"
+      - "org.jsoup:jsoup:1.18.1"
+    test:
+      - "org.scalatest::scalatest:3.2.19"
 
 publication:
   source_manifest:
@@ -17,9 +28,12 @@ publication:
 packaging:
   kind: car
   car:
+    manifest_metadata:
+      boundedContext: "scraper"
+      domain: "scraping"
     dependencies:
       local:
-        - "org.jsoup:jsoup:1.17.2"
+        - "org.jsoup:jsoup:1.18.1"
     runtime:
       cncf:
         minimum: "0.5.1-SNAPSHOT"
