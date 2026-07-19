@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 14, 2026
+ * @version Jul. 20, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper.impl
@@ -31,6 +31,8 @@ private[scraper] object FlexibleDateTimeParser {
   private val _range_separator = raw"""(?:[-－ー–—~〜～]|から|(?i:to))"""
   private val _japanese_range =
     raw"""(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日${_weekday}\s*${_range_separator}\s*(?:(\d{4})年\s*)?(\d{1,2})月\s*(\d{1,2})日${_weekday}""".r
+  private val _japanese_yearless_range =
+    raw"""(\d{1,2})月\s*(\d{1,2})日${_weekday}\s*${_range_separator}\s*(\d{1,2})月\s*(\d{1,2})日${_weekday}""".r
   private val _numeric_range =
     raw"""(\d{4})[./-](\d{1,2})[./-](\d{1,2})${_weekday}\s*${_range_separator}\s*(?:(\d{4})[./-])?(\d{1,2})[./-](\d{1,2})${_weekday}""".r
   private val _latin_weekday =
@@ -174,6 +176,12 @@ private[scraper] object FlexibleDateTimeParser {
     val text = source.trim
     val parsed =
       _matched_range(_japanese_range, text, context, _japanese_range_parts)
+        .orElse(_matched_range(
+          _japanese_yearless_range,
+          text,
+          context,
+          _japanese_yearless_range_parts
+        ))
         .orElse(_matched_range(_numeric_range, text, context, _numeric_range_parts))
         .orElse(
           _matched_range(
@@ -236,6 +244,12 @@ private[scraper] object FlexibleDateTimeParser {
     val text = source.trim
     val matched =
       _matched_range_source(_japanese_range, text, context, _japanese_range_parts)
+        .orElse(_matched_range_source(
+          _japanese_yearless_range,
+          text,
+          context,
+          _japanese_yearless_range_parts
+        ))
         .orElse(_matched_range_source(_numeric_range, text, context, _numeric_range_parts))
         .orElse(_matched_range_source(
           _numeric_implicit_range,
@@ -438,6 +452,14 @@ private[scraper] object FlexibleDateTimeParser {
     for {
       start <- _parts(Some(m.group(1)), m.group(2), m.group(3))
       end <- _parts(Option(m.group(4)), m.group(5), m.group(6))
+    } yield start -> end
+
+  private def _japanese_yearless_range_parts(
+      m: Regex.Match
+  ): Option[(DateParts, DateParts)] =
+    for {
+      start <- _parts(None, m.group(1), m.group(2))
+      end <- _parts(None, m.group(3), m.group(4))
     } yield start -> end
 
   private def _numeric_range_parts(

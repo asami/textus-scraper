@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 14, 2026
+ * @version Jul. 20, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper
@@ -103,7 +103,9 @@ final class FlexibleDateTimeParserSpec
         "June 16, 2026 (Tue)-August 23, 2026 (Sun)" ->
           (LocalDate.of(2026, 6, 16), LocalDate.of(2026, 8, 23)),
         "2026年5月20日（水）ー7月12日（日）" ->
-          (LocalDate.of(2026, 5, 20), LocalDate.of(2026, 7, 12))
+          (LocalDate.of(2026, 5, 20), LocalDate.of(2026, 7, 12)),
+        "6月30日（火）～9月4日（金）" ->
+          (LocalDate.of(2026, 6, 30), LocalDate.of(2026, 9, 4))
       )
 
       When("each period is parsed")
@@ -119,17 +121,36 @@ final class FlexibleDateTimeParserSpec
     }
 
     "remove one recognized period while preserving surrounding title text" in {
+      Given("an English exhibition title with one recognized period")
       val source =
         "Now on View Picasso June 10 (Wed), 2026 - September 21 (Mon), 2026 Gallery 1"
 
+      When("the period is removed")
       val result = _success(
         FlexibleDateTimeParser.removeDateRange(source, _context)
       )
 
+      Then("the surrounding title text remains")
       result shouldBe "Now on View Picasso Gallery 1"
     }
 
+    "remove a yearless Japanese period while preserving surrounding title text" in {
+      Given("a Japanese exhibition title with a yearless recognized period")
+      val source = "夏の展示 6月30日（火）～9月4日（金） ギャラリー1"
+
+      When("the yearless Japanese period is removed")
+      val result = _success(
+        FlexibleDateTimeParser.removeDateRange(source, _context)
+      )
+
+      Then("the surrounding title text remains")
+      result shouldBe "夏の展示 ギャラリー1"
+    }
+
     "accept one boundary parser for ranges, ISO dates, and epoch values" in {
+      Given("range, ISO date, and epoch inputs")
+
+      When("the parser resolves the requested boundary")
       val rangestart = _success(
         FlexibleDateTimeParser.parseDateOrRangeBoundary(
           "2026年7月18日 - 12月6日",
@@ -159,6 +180,7 @@ final class FlexibleDateTimeParserSpec
         )
       )
 
+      Then("each input yields its canonical date")
       rangestart shouldBe LocalDate.of(2026, 7, 18)
       rangeend shouldBe LocalDate.of(2026, 12, 6)
       iso shouldBe LocalDate.of(2026, 9, 13)
@@ -166,12 +188,15 @@ final class FlexibleDateTimeParserSpec
     }
 
     "preserve title text when no date range is present" in {
+      Given("a title without a recognizable date range")
       val source = "開催中 企画展 ピカソ meets ポール・スミス 遊び心の冒険へ"
 
+      When("date range removal is applied")
       val result = _success(
         FlexibleDateTimeParser.removeDateRange(source, _context)
       )
 
+      Then("the title remains unchanged")
       result shouldBe source
     }
 
