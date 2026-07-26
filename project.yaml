@@ -10,7 +10,7 @@ project:
     displayName: "Textus Scraper"
     version: "0.1.1-SNAPSHOT"
     config:
-      textus.server.default-port: "18011"
+      textus.server.default-port: "18012"
 
 build:
   scalaVersion: "3.3.8"
