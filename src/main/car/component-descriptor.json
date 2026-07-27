@@ -1,6 +1,6 @@
 {
   "name": "textus-scraper",
-  "version": "0.1.1-SNAPSHOT",
+  "version": "0.1.1",
   "component": "textus-scraper",
   "config": {
     "textus.server.default-port": "18012"

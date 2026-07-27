@@ -2,7 +2,7 @@ schemaVersion: 1
 kind: car
 artifactId: textus-scraper
 recommended: 0.1.0
-latestStable: 0.1.0
+latestStable: 0.1.1
 status: active
 aliases: []
 tags: []
@@ -22,3 +22,17 @@ versions:
           - 0.5.0
     checksum:
       sha256: c27919424dd2d45e70995ae7f41539fb3fef28da48445dc5b1079e91e79924a4
+  - version: 0.1.1
+    channel: stable
+    status: active
+    component: textus-scraper
+    publishedAt: 2026-07-27T11:31:53.540391+09:00
+    file: repository/car/textus-scraper/0.1.1/textus-scraper-0.1.1.car
+    runtime:
+      cncf:
+        minimum: 0.5.1
+        excluded: []
+        tested:
+          - 0.5.1
+    checksum:
+      sha256: 819db4d8ae0e7eda79d3285f81f454663e517a08ac90ad173503b005c3b4ca15

@@ -8,7 +8,7 @@ project:
     name: "textus-scraper"
     className: "Scraper"
     displayName: "Textus Scraper"
-    version: "0.1.1-SNAPSHOT"
+    version: "0.1.1"
     config:
       textus.server.default-port: "18012"
 
@@ -16,7 +16,7 @@ build:
   scalaVersion: "3.3.8"
   dependencies:
     compile:
-      - "org.goldenport::goldenport-cncf:0.5.1-SNAPSHOT"
+      - "org.goldenport::goldenport-cncf:0.5.1"
       - "org.jsoup:jsoup:1.18.1"
     test:
       - "org.scalatest::scalatest:3.2.19"
@@ -36,10 +36,10 @@ packaging:
         - "org.jsoup:jsoup:1.18.1"
     runtime:
       cncf:
-        minimum: "0.5.1-SNAPSHOT"
+        minimum: "0.5.1"
         excluded: []
         tested:
-          - "0.5.1-SNAPSHOT"
+          - "0.5.1"
 
 warehouse:
   repository_artifacts:
