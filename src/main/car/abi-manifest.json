@@ -2,7 +2,7 @@
   "format": "cozy.car.abi-manifest.v1",
   "car": {
     "name": "textus-scraper",
-    "version": "0.1.1"
+    "version": "0.1.1-SNAPSHOT"
   },
   "abi": {
     "version": 1,
