@@ -19,10 +19,8 @@ final class DomExtractionSpec
     extends AnyWordSpec
     with Matchers
     with GivenWhenThen {
-  private given ExecutionContext = {
-    val base = ExecutionContext.create().asInstanceOf[ExecutionContext.Instance]
-    base.copy(core = base.core.copy(locale = Locale.JAPAN))
-  }
+  private given ExecutionContext =
+    ExecutionContext.withLocale(ExecutionContext.create(), Locale.JAPAN)
 
   "Textus Scraper DOM extraction" should {
     "collect bounded resolved URLs from one record" in {

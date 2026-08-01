@@ -80,7 +80,7 @@ object StaticSourceLoader {
         val properties = Vector(Property("http.timeout-seconds", options.timeoutSeconds.toString, None))
         _request_url(core, url) match {
           case Right(requesturl) =>
-            core.executionContext.runtime.unitOfWorkInterpreter(UnitOfWorkOp.HttpGet(requesturl, headers, properties)) match {
+            core.executionContext.unitOfWorkInterpreter(UnitOfWorkOp.HttpGet(requesturl, headers, properties)) match {
               case Consequence.Success(response) => _response(url, response)
               case Consequence.Failure(conclusion) =>
                 Failed(ScrapeErrorKind.NetworkError, conclusion.display)
