@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 12, 2026
- * @version Jul. 13, 2026
+ * @version Aug.  6, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper
@@ -12,6 +12,7 @@ import org.goldenport.cncf.context.ExecutionContext
 import org.goldenport.cncf.operation.OperationConfidentiality
 import org.goldenport.cncf.spi.toolchain.runner.*
 import org.goldenport.cncf.subsystem.Subsystem
+import org.goldenport.cncf.testutil.RuntimeBindingAdmissionFixture
 import org.goldenport.configuration.{Configuration, ConfigurationTrace, ResolvedConfiguration}
 import org.goldenport.protocol.{Property, Request}
 import org.goldenport.protocol.operation.OperationResponse
@@ -183,9 +184,11 @@ final class DynamicPageRenderingLogicSpec extends AnyWordSpec with Matchers with
 
   private def _component_under_test(): impl.ScraperPrimaryComponent = {
     val bundlefactory = new impl.ComponentFactory()
-    val subsystem = new Subsystem(
-      name = "textus-scraper-dynamic-spec",
-      configuration = ResolvedConfiguration(Configuration.empty, ConfigurationTrace.empty)
+    val subsystem = RuntimeBindingAdmissionFixture.admit(
+      new Subsystem(
+        name = "textus-scraper-dynamic-spec",
+        configuration = ResolvedConfiguration(Configuration.empty, ConfigurationTrace.empty)
+      )
     )
     val bundle = bundlefactory.create(ComponentCreate(subsystem, ComponentOrigin.Main))
     subsystem.add(bundle.participants)

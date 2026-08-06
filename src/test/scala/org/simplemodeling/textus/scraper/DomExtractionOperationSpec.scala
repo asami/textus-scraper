@@ -1,6 +1,6 @@
 /*
  * @since   Jul. 13, 2026
- * @version Jul. 17, 2026
+ * @version Aug.  6, 2026
  * @author  ASAMI, Tomoharu
  */
 package org.simplemodeling.textus.scraper
@@ -11,6 +11,7 @@ import org.goldenport.cncf.component.{ComponentCreate, ComponentOrigin}
 import org.goldenport.cncf.context.ExecutionContext
 import org.goldenport.cncf.operation.OperationConfidentiality
 import org.goldenport.cncf.subsystem.Subsystem
+import org.goldenport.cncf.testutil.RuntimeBindingAdmissionFixture
 import org.goldenport.configuration.{Configuration, ConfigurationTrace, ConfigurationValue, ResolvedConfiguration}
 import org.goldenport.protocol.{Property, Request}
 import org.goldenport.protocol.operation.OperationResponse
@@ -250,15 +251,17 @@ final class DomExtractionOperationSpec
       configuration: Map[String, String] = Map.empty
   ): impl.ScraperPrimaryComponent = {
     val bundlefactory = new impl.ComponentFactory()
-    val subsystem = new Subsystem(
-      name = "textus-scraper-dom-operation-spec",
-      configuration = ResolvedConfiguration(
-        Configuration(
-          configuration.view
-            .mapValues(ConfigurationValue.StringValue.apply)
-            .toMap
-        ),
-        ConfigurationTrace.empty
+    val subsystem = RuntimeBindingAdmissionFixture.admit(
+      new Subsystem(
+        name = "textus-scraper-dom-operation-spec",
+        configuration = ResolvedConfiguration(
+          Configuration(
+            configuration.view
+              .mapValues(ConfigurationValue.StringValue.apply)
+              .toMap
+          ),
+          ConfigurationTrace.empty
+        )
       )
     )
     val bundle = bundlefactory.create(ComponentCreate(subsystem, ComponentOrigin.Main))
