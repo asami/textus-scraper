@@ -1,12 +1,9 @@
 project:
-  name: "textus-scraper"
+  namespace: "org.simplemodeling.textus"
+  id: "Scraper"
   title: "Textus Scraper"
   kind: car
-  organization: "org.textus"
-  scalaPackage: "org.simplemodeling.textus.scraper"
   component:
-    name: "textus-scraper"
-    className: "Scraper"
     displayName: "Textus Scraper"
     version: "0.1.1-SNAPSHOT"
     config:
@@ -14,7 +11,7 @@ project:
 
 build:
   scalaVersion: "3.3.8"
-  cozyVersion: "0.3.1-SNAPSHOT"
+  cozyVersion: "0.3.4-SNAPSHOT"
   dependencies:
     compile:
       - "org.goldenport::goldenport-cncf:0.5.2-SNAPSHOT"

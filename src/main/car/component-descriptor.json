@@ -1,7 +1,10 @@
 {
-  "name": "textus-scraper",
-  "version": "0.1.1-SNAPSHOT",
-  "component": "textus-scraper",
+  "schemaVersion": 3,
+  "component": {
+    "namespace": "org.simplemodeling.textus",
+    "id": "Scraper",
+    "version": "0.1.1-SNAPSHOT"
+  },
   "config": {
     "textus.server.default-port": "18012"
   }

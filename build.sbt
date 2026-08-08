@@ -1,13 +1,18 @@
 import org.goldenport.cozy.CozyPlugin.autoImport._
+import org.goldenport.cozy.CozyProjectIdentityEvidence
 import sbt.Keys.*
+
+lazy val projectIdentityEvidence = settingKey[CozyProjectIdentityEvidence]("Admitted project.yaml component identity evidence")
 
 lazy val root = project
   .in(file("."))
   .enablePlugins(org.goldenport.cozy.CozyPlugin)
   .settings(
-    organization := ScraperProjectYamlBuild.requiredValue(cozyProjectMetadata.value, "project.organization"),
-    name := ScraperProjectYamlBuild.requiredValue(cozyProjectMetadata.value, "project.name"),
-    version := ScraperProjectYamlBuild.requiredValue(cozyProjectMetadata.value, "project.component.version"),
+    projectIdentityEvidence := ScraperProjectYamlBuild.admitted(cozyProjectMetadata.value, scalaBinaryVersion.value),
+    organization := ScraperProjectYamlBuild.organization(projectIdentityEvidence.value),
+    moduleName := ScraperProjectYamlBuild.moduleName(projectIdentityEvidence.value),
+    name := moduleName.value,
+    version := ScraperProjectYamlBuild.version(projectIdentityEvidence.value),
     scalaVersion := ScraperProjectYamlBuild.requiredValue(cozyProjectMetadata.value, "build.scalaVersion"),
     useCoursier := false,
 
@@ -20,7 +25,8 @@ lazy val root = project
     cozyGeneratorBackend := "cozy",
     cozyDelegateProjectDir := None,
     cozyDelegateCommand := Seq("cozy"),
+    cozyCarName := ScraperProjectYamlBuild.carBaseName(projectIdentityEvidence.value),
     cozyManifestMetadata ++=
       cozyProjectMetadata.value.mapUnder("packaging.car.manifest_metadata") ++
-        Map("component" -> ScraperProjectYamlBuild.requiredValue(cozyProjectMetadata.value, "project.component.name"))
+        ScraperProjectYamlBuild.manifestMetadata(projectIdentityEvidence.value)
   )

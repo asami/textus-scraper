@@ -1,7 +1,8 @@
 {
-  "format": "cozy.car.abi-manifest.v1",
-  "car": {
-    "name": "textus-scraper",
+  "format": "cozy.car.abi-manifest.v2",
+  "component": {
+    "namespace": "org.simplemodeling.textus",
+    "id": "Scraper",
     "version": "0.1.1-SNAPSHOT"
   },
   "abi": {
@@ -9,7 +10,8 @@
     "exports": {
       "components": [
         {
-          "name": "textus-scraper"
+          "namespace": "org.simplemodeling.textus",
+          "id": "Scraper"
         }
       ],
       "operations": [],
