@@ -34,10 +34,14 @@ provider such as `textus-toolchain-runner`.
 ## Development
 
 ```sh
+sbt --batch testAdmission
 sbt --batch test
 sbt --batch cozyBuildCar
 ./scripts/check-phase2-ds06-playwright-render.sh
 ```
+
+`testAdmission` runs the component factory and public API smoke tests without
+external services. Both cases are also part of `sbt test`.
 
 Generated Scala sources are written under
 `target/scala-3.3.8/src_managed/main`.
