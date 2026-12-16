@@ -1,7 +1,6 @@
 target/
-.bsp/
-.metals/
-.scala-build/
-.idea/
-.cozy/
-.DS_Store
+
+# Opt in to versioned dotfiles explicitly.
+.*
+!/.gitignore
+!/.gitmodules
