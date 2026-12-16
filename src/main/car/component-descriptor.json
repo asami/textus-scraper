@@ -3,7 +3,7 @@
   "component": {
     "namespace": "org.simplemodeling.textus",
     "id": "Scraper",
-    "version": "0.1.1-SNAPSHOT"
+    "version": "0.1.2"
   },
   "config": {
     "textus.server.default-port": "18012"
