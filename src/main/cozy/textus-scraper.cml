@@ -622,70 +622,70 @@ OperationResult
 
 package = org.simplemodeling.textus.scraper.value
 
-| name             | label            |
-| ---              | ---              |
-| load             | Load             |
-| domcontentloaded | DOM content load |
-| networkidle      | Network idle     |
+| name             | label            | value |
+| ---              | ---              | ---: |
+| load             | Load             | 1 |
+| domcontentloaded | DOM content load | 2 |
+| networkidle      | Network idle     | 3 |
 
 ## BrowserIdentityProfile
 
 package = org.simplemodeling.textus.scraper.value
 
-| name                        | label                       |
-| ---                         | ---                         |
-| standard                    | Standard                    |
-| reviewed_site_compatibility | Reviewed site compatibility |
+| name                        | label                       | value |
+| ---                         | ---                         | ---: |
+| standard                    | Standard                    | 1 |
+| reviewed_site_compatibility | Reviewed site compatibility | 2 |
 
 ## DomProjectionSource
 
 package = org.simplemodeling.textus.scraper.value
 
-| name                    | label                   |
-| ---                     | ---                     |
-| text                    | Text                    |
-| own_text                | Own text                |
-| html                    | HTML                    |
-| attribute               | Attribute               |
-| resolved_url            | Resolved URL            |
-| nested_text             | Nested text             |
-| nested_attribute        | Nested attribute        |
-| page_title              | Page title              |
-| following_siblings_text | Following siblings text |
-| json_ld_text            | JSON-LD text            |
+| name                    | label                   | value |
+| ---                     | ---                     | ---: |
+| text                    | Text                    | 1 |
+| own_text                | Own text                | 2 |
+| html                    | HTML                    | 3 |
+| attribute               | Attribute               | 4 |
+| resolved_url            | Resolved URL            | 5 |
+| nested_text             | Nested text             | 6 |
+| nested_attribute        | Nested attribute        | 7 |
+| page_title              | Page title              | 8 |
+| following_siblings_text | Following siblings text | 9 |
+| json_ld_text            | JSON-LD text            | 10 |
 
 ## FieldSourceKind
 
 package = org.simplemodeling.textus.scraper.value
 
-| name             | label            |
-| ---              | ---              |
-| text             | Text             |
-| own_text         | Own text         |
-| html             | HTML             |
-| attribute        | Attribute        |
-| resolved_url     | Resolved URL     |
-| resolved_urls    | Resolved URLs    |
-| page_title       | Page title       |
-| following_siblings_text | Following siblings text |
-| json_ld_text     | JSON-LD text     |
-| constant_value   | Constant value   |
-| reference_field  | Reference field  |
+| name             | label            | value |
+| ---              | ---              | ---: |
+| text             | Text             | 1 |
+| own_text         | Own text         | 2 |
+| html             | HTML             | 3 |
+| attribute        | Attribute        | 4 |
+| resolved_url     | Resolved URL     | 5 |
+| resolved_urls    | Resolved URLs    | 6 |
+| page_title       | Page title       | 7 |
+| following_siblings_text | Following siblings text | 8 |
+| json_ld_text     | JSON-LD text     | 9 |
+| constant_value   | Constant value   | 10 |
+| reference_field  | Reference field  | 11 |
 
 ## RecordSelectorPolicy
 
 package = org.simplemodeling.textus.scraper.value
 
-| name            | label           |
-| ---             | ---             |
-| first_non_empty | First non-empty |
-| union           | Union           |
+| name            | label           | value |
+| ---             | ---             | ---: |
+| first_non_empty | First non-empty | 1 |
+| union           | Union           | 2 |
 
 ## FieldMergePolicy
 
 package = org.simplemodeling.textus.scraper.value
 
-| name             | label            |
-| ---              | ---              |
-| detail_overrides | Detail overrides |
-| parent_overrides | Parent overrides |
+| name             | label            | value |
+| ---              | ---              | ---: |
+| detail_overrides | Detail overrides | 1 |
+| parent_overrides | Parent overrides | 2 |

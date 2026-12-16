@@ -3,7 +3,7 @@
   "component": {
     "namespace": "org.simplemodeling.textus",
     "id": "Scraper",
-    "version": "0.1.3-SNAPSHOT"
+    "version": "0.1.4"
   },
   "abi": {
     "version": 1,
