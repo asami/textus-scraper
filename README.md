@@ -6,7 +6,7 @@ browser-backed page rendering.
 Component:
 - artifact: `textus-scraper`
 - package: `org.simplemodeling.textus.scraper`
-- version: `0.1.0-SNAPSHOT`
+- version: `0.1.3-SNAPSHOT`
 
 ## Manual
 
