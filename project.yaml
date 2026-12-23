@@ -15,7 +15,7 @@ project:
 
 build:
   scalaVersion: "3.3.8"
-  cozyVersion: "0.3.2.4"
+  cozyVersion: "0.3.1"
   dependencies:
     compile:
       - "org.goldenport::goldenport-cncf:0.5.2"
