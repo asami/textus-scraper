@@ -26,7 +26,7 @@ lazy val root = project
     libraryDependencies ++= ScraperProjectYamlBuild.dependencies(cozyProjectMetadata.value),
 
     testAdmission := Def.taskDyn {
-      // CNCF 0.5.2 does not provide validation metadata discovery.
+      // Select existing smoke cases by their exact ScalaTest names.
       val suite = "org.simplemodeling.textus.scraper.ComponentFactorySpec"
       val tests = Seq(
         "ComponentFactory should expose a primary component factory",
@@ -46,7 +46,6 @@ lazy val root = project
 
     cozyGeneratorBackend := "cozy",
     cozyDelegateProjectDir := None,
-    cozyDelegateCommand := Seq("cozy"),
     cozyCarName := ScraperProjectYamlBuild.carBaseName(projectIdentityEvidence.value),
     cozyManifestMetadata ++=
       cozyProjectMetadata.value.mapUnder("packaging.car.manifest_metadata") ++
